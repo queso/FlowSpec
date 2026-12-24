@@ -1013,6 +1013,8 @@ describe("a path that resolves to another host", () => {
       [`/${host}${PLATFORM_PACKAGES_PATH}`, "/{id}"],
       [`\\\\${host}${PLATFORM_PACKAGES_PATH}`, "/{id}"],
       [`${host}${PLATFORM_PACKAGES_PATH}`, "//{id}"],
+      [`//${host}${PLATFORM_PACKAGES_PATH}`, "{id}"],
+      [`\\u0001//${host}${PLATFORM_PACKAGES_PATH}`, "{id}"],
     ]) {
       const result = await run(
         flow(`
@@ -1031,7 +1033,7 @@ describe("a path that resolves to another host", () => {
       expect(result.success).toBe(false);
       expect(result.error?.step).toBe(1);
       expect(result.error?.message).toContain(
-        `"${target}" starts with "/" but resolved to another host`,
+        `"${target}" is not a full URL but resolved to another host`,
       );
     }
     expect(await calls()).toBe(0);
