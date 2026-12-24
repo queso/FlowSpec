@@ -299,6 +299,10 @@ async function send(
       // An api spec asserts on what the server answered, so a redirect is
       // reported as the 3xx it is rather than followed.
       redirect: "manual",
+      // Bun's fetch sends a request again when a reused connection closes
+      // before the answer, whatever the method on some versions. This gives
+      // each request its own connection there. Node's fetch never does so.
+      keepalive: false,
       signal: AbortSignal.timeout(requestTimeout),
     });
     answered = true;

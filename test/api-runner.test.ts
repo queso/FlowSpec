@@ -479,8 +479,13 @@ describe("retries", () => {
         ["/__test/slow?ms=1000", "no response within 200ms"],
       ]) {
         fixture.resetObservations();
+        // The first step leaves an open connection to reuse: Bun's fetch
+        // repeats a request when such a connection drops.
         const result = await run(
           flow(`
+  - request: {get: /__test/echo/warm}
+    expect:
+      - status: 200
   - request: {${method}: "${path}"}
     expect:
       - status: 200
@@ -490,10 +495,26 @@ describe("retries", () => {
         expect(result.success).toBe(false);
         expect(result.error?.message).toContain(message);
         expect(fixture.requestLog).toEqual([
+          "GET /__test/echo/warm",
           `${method.toUpperCase()} ${path.split("?")[0]}`,
         ]);
       }
     }
+
+    // timeout: 0 sends a GET once in the same case.
+    fixture.resetObservations();
+    await run(
+      flow(`
+  - request: {get: /__test/echo/warm}
+    expect:
+      - status: 200
+  - request: {get: /__test/drop}
+    timeout: 0
+    expect:
+      - status: 200
+`),
+    );
+    expect(fixture.requestCount("GET", "/__test/drop")).toBe(1);
 
     // The same failure on a GET is retried, so the budget above was in force.
     fixture.resetObservations();
