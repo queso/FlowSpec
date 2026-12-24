@@ -42,6 +42,11 @@ All types use Zod schemas for runtime validation:
 - `src/runner.ts` - Execute flows via browser automation (stub)
 - `src/reporter.ts` - Format errors for output (stub)
 - `src/index.ts` - CLI entry point
+- `src/cli-runner.ts`, `src/cli-assertions.ts` - `surface: cli` flows
+- `src/api-runner.ts`, `src/api-template.ts`, `src/api-assertions.ts` - `surface: api` flows
+- `src/redact.ts` - Removes secrets from run output
+
+`docs/specification.md` describes the step and assertion grammar of each surface.
 
 ### Test Fixtures
 

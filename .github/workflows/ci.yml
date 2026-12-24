@@ -8,7 +8,9 @@ on:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    # Pinned: playwright-core 1.58.1 has no Chromium build for ubuntu-26.04,
+    # which ubuntu-latest now points at.
+    runs-on: ubuntu-24.04
 
     steps:
       - uses: actions/checkout@v4
