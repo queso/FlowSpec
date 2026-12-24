@@ -321,12 +321,12 @@ A single request may take up to `stepTimeout` (`--step-timeout`, default 60000 m
 
 #### Failure report
 
-A failing api step reports the step, the assertion that failed, the request that was sent (method, URL, headers, body), and the response it was checked against (status, latency, headers, body). Bodies are cut to 500 bytes. `Cookie` and `Set-Cookie` headers show each cookie's name and attributes with `[cookie value]` in place of its value. A GET that was retried says how many requests were sent:
+A failing api step reports the step, the first of its assertions that failed, the request that was sent (method, URL, headers, body), and the response it was checked against (status, latency, headers, body). Bodies are cut to 500 bytes. `Cookie` and `Set-Cookie` headers show each cookie's name and attributes with `[cookie value]` in place of its value. A GET that was retried says how many requests were sent:
 
 ```
 ✗ shopify-label-is-polled-until-purchased (10.3s)
   Step 1: GET /shopify/arcane/labels/{label_id}
-  Error: json $.status expected "PURCHASED" but got "PENDING" (after 41 requests over 10004ms)
+  Error: Expected status 200 but got 202. Body: {"labelId":"lbl_1","status":"PENDING"} (after 41 requests over 10004ms)
   Request: GET http://localhost:3000/shopify/arcane/labels/lbl_1
     authorization: Bearer [REDACTED:PORTER_BUY_KEY]
   Response: 202 in 3ms

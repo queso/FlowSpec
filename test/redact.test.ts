@@ -195,6 +195,14 @@ describe("Redactor", () => {
     expect(original.message).toBe("expected secret-value-1");
   });
 
+  it("redacts a secret inside an object's key", () => {
+    const { redactor } = redactorWithWarnings();
+    redactor.addEnvSecret("KEY", "secret-value-1");
+    expect(redactor.redactDeep({ "/a/secret-value-1": { ok: 1 } })).toEqual({
+      "/a/[REDACTED:KEY]": { ok: 1 },
+    });
+  });
+
   it("redacts a non-string secret by its string form", () => {
     const { redactor } = redactorWithWarnings();
     redactor.addCaptureSecret("account", 1234567890123);

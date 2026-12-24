@@ -344,6 +344,20 @@ describe("templates", () => {
     ).toEqual([]);
   });
 
+  it("sends json: null as the JSON document null", async () => {
+    const result = await run(
+      flow(`
+  - request: {post: "/__test/reflect?status=500", json: null}
+    expect:
+      - status: 200
+`),
+    );
+    expect(result.error?.request?.body).toBe("null");
+    expect(result.error?.request?.headers["content-type"]).toBe(
+      "application/json",
+    );
+  });
+
   it("redacts a secret number as the body writes it", async () => {
     for (const written of [
       "9.007199254740993e15",

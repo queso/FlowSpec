@@ -310,16 +310,18 @@ ${step}
     ).not.toThrow();
   });
 
-  it("json and body together", () => {
-    const result = FlowSpecSchema.safeParse(
-      requestStep({
-        request: { post: "/a", json: { a: 1 }, body: "x" },
-        expect: [{ status: 200 }],
-      }),
-    );
-    expect(issueMessages(result)).toContain(
-      "request may have json or body, not both",
-    );
+  it("json and body together, including json: null", () => {
+    for (const json of [{ a: 1 }, null]) {
+      const result = FlowSpecSchema.safeParse(
+        requestStep({
+          request: { post: "/a", json, body: "x" },
+          expect: [{ status: 200 }],
+        }),
+      );
+      expect(issueMessages(result)).toContain(
+        "request may have json or body, not both",
+      );
+    }
   });
 
   it("json or body on a GET or HEAD", () => {
