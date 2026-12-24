@@ -5,7 +5,7 @@ PR could merge without a maintainer. It runs in shadow mode: it reports a verdic
 A maintainer merges every PR.
 
 A merge to main runs `.github/workflows/release.yml`. semantic-release reads the commits since the
-last tag and, when one calls for a release (`feat`, `fix`, `perf` or a breaking change), publishes the
+last tag and, when one calls for a release (`feat`, `fix`, `perf`, `revert` or a breaking change), publishes the
 package to npm. A code change can reach users minutes after a merge, so these rules allow
 documentation only.
 
