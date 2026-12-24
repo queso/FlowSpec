@@ -314,7 +314,7 @@ A single request may take up to `stepTimeout` (`--step-timeout`, default 60000 m
 
 #### Failure report
 
-A failing api step reports the step, the assertion that failed, the request that was sent (method, URL, headers, body), and the response it was checked against (status, latency, headers, body). Bodies are cut to 500 bytes. A GET that was retried says how many requests were sent:
+A failing api step reports the step, the assertion that failed, the request that was sent (method, URL, headers, body), and the response it was checked against (status, latency, headers, body). Bodies are cut to 500 bytes. `Cookie` and `Set-Cookie` headers show each cookie's name and attributes with `[cookie value]` in place of its value. A GET that was retried says how many requests were sent:
 
 ```
 ✗ shopify-label-is-polled-until-purchased (10.3s)

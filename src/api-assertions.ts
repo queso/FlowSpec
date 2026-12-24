@@ -163,6 +163,45 @@ function evaluateJson(
   return `json ${path} has no comparison (equals, in, matches or exists)`;
 }
 
+const COOKIE_VALUE_PLACEHOLDER = "[cookie value]";
+
+/**
+ * A header's value as output shows it. A cookie keeps its name and its
+ * attributes but not its value: a session cookie is a credential, and a flow
+ * cannot capture one and so cannot mark it `secret`.
+ */
+export function printableHeader(name: string, value: string): string {
+  const nameOnly = (cookie: string) =>
+    `${/^[^=]*(?==)/.exec(cookie)?.[0] ?? ""}=${COOKIE_VALUE_PLACEHOLDER}`;
+
+  switch (name.toLowerCase()) {
+    case "cookie":
+      return value.split(";").map(nameOnly).join(";");
+    case "set-cookie": {
+      const [cookie, ...attributes] = value.split(";");
+      return (
+        [nameOnly(cookie), ...attributes]
+          .join(";")
+          // Early Node 18 joins several Set-Cookie headers with ", ".
+          .replace(/(,\s*[^=;,\s]+)=[^;]*/g, `$1=${COOKIE_VALUE_PLACEHOLDER}`)
+      );
+    }
+    default:
+      return value;
+  }
+}
+
+/** Response headers as a failure prints them; repeated ones are joined. */
+export function printableHeaders(headers: Headers): Record<string, string> {
+  const printable = new Map<string, string>();
+  for (const [name, value] of headers.entries()) {
+    const shown = printableHeader(name, value);
+    const earlier = printable.get(name);
+    printable.set(name, earlier === undefined ? shown : `${earlier}, ${shown}`);
+  }
+  return Object.fromEntries(printable);
+}
+
 function evaluateHeader(
   header: Extract<ApiAssertion, { header: unknown }>["header"],
   response: ApiResponseSnapshot,
@@ -171,11 +210,12 @@ function evaluateHeader(
   if (actual === null) {
     return `Response header "${header.name}" is missing`;
   }
+  const shown = printableHeaders(response.headers)[header.name.toLowerCase()];
   if (header.equals !== undefined && actual !== header.equals) {
-    return `Response header "${header.name}" expected "${header.equals}" but got "${actual}"`;
+    return `Response header "${header.name}" expected "${header.equals}" but got "${shown}"`;
   }
   if (header.contains !== undefined && !actual.includes(header.contains)) {
-    return `Response header "${header.name}" expected to contain "${header.contains}" but got "${actual}"`;
+    return `Response header "${header.name}" expected to contain "${header.contains}" but got "${shown}"`;
   }
   return undefined;
 }

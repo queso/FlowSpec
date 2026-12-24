@@ -1,6 +1,7 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { printableHeader } from "../src/api-assertions";
 import { parseFlowSpec } from "../src/parser";
 import { type RunnerOptions, runFlow } from "../src/runner";
 import type { FlowResult } from "../src/types";
@@ -11,6 +12,7 @@ import {
   LONG_TEXT_BODY,
   PLATFORM_PACKAGES_PATH,
   QUOTE_SCOPE,
+  SESSION_COOKIE,
   SHOPIFY_PENDING_POLLS,
 } from "./api-server";
 
@@ -1207,6 +1209,61 @@ describe("recorded request and response", () => {
     // The echo endpoint reflects the header, so this covers the response too.
     expect(result.error?.response?.body).toContain("[REDACTED:x-config]");
     expect(JSON.stringify(result)).not.toContain("config-token-value");
+  });
+
+  it("records every cookie's name and attributes, but no cookie value", async () => {
+    const login = (assertion: string) =>
+      run(
+        flow(`
+  - request:
+      post: /__test/login
+      headers: {Cookie: "sid=${SESSION_COOKIE}; theme=dark-theme-value"}
+    expect:
+      - ${assertion}
+`),
+      );
+
+    const status = await login("status: 201");
+    expect(status.error?.request?.headers.cookie).toBe(
+      "sid=[cookie value]; theme=[cookie value]",
+    );
+    expect(status.error?.response?.headers["set-cookie"]).toMatch(
+      /^sid=\[cookie value\]; Max-Age=60; Path=\/; Expires=.* GMT; HttpOnly, theme=\[cookie value\]; Path=\/$/,
+    );
+
+    const header = await login(
+      'header: {name: Set-Cookie, contains: "Secure"}',
+    );
+    expect(header.error?.message).toContain(
+      'Response header "Set-Cookie" expected to contain "Secure" but got "sid=[cookie value]; Max-Age=60',
+    );
+
+    for (const result of [status, header]) {
+      // `action` is the step as the flow file has it, so it is left out here.
+      const printed = JSON.stringify({ ...result.error, action: undefined });
+      expect(printed).not.toContain(SESSION_COOKIE);
+      expect(printed).not.toContain("dark-theme-value");
+    }
+    // The assertion itself still reads the real value.
+    const value = await login(
+      `header: {name: set-cookie, contains: "sid=${SESSION_COOKIE}"}`,
+    );
+    expect(value.success).toBe(true);
+  });
+
+  it("masks cookies that a runtime joined into one header, and a cookie without a name", () => {
+    expect(
+      printableHeader(
+        "set-cookie",
+        "a=1; Expires=Wed, 21 Oct 2026 07:28:00 GMT, b=2; Path=/, c=3",
+      ),
+    ).toBe(
+      "a=[cookie value]; Expires=Wed, 21 Oct 2026 07:28:00 GMT, b=[cookie value]; Path=/, c=[cookie value]",
+    );
+    expect(printableHeader("Set-Cookie", "token-only; Path=/")).toBe(
+      "=[cookie value]; Path=/",
+    );
+    expect(printableHeader("location", "/a?b=1; c=2")).toBe("/a?b=1; c=2");
   });
 
   it("redacts a secret capture's value from the response of a step that failed before capturing", async () => {

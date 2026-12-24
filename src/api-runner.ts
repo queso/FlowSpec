@@ -24,6 +24,8 @@ import {
   evaluateApiAssertion,
   type ParsedBody,
   parseBody,
+  printableHeader,
+  printableHeaders,
   type Redact,
 } from "./api-assertions.js";
 import {
@@ -204,7 +206,9 @@ function prepareRequest(
   const recordedHeaders = Object.fromEntries(
     [...headers.entries()].map(([name, value]) => [
       name,
-      configHeaderNames.has(name) ? CONFIG_HEADER_PLACEHOLDER : value,
+      configHeaderNames.has(name)
+        ? CONFIG_HEADER_PLACEHOLDER
+        : printableHeader(name, value),
     ]),
   );
 
@@ -315,7 +319,7 @@ function responseRecord(
 ): ApiResponseRecord {
   return {
     status: response.status,
-    headers: Object.fromEntries(response.headers.entries()),
+    headers: printableHeaders(response.headers),
     body: bodyExcerpt(response.body, redact),
     latencyMs: response.latencyMs,
   };

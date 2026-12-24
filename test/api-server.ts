@@ -36,6 +36,9 @@ export const SHOPIFY_PENDING_POLLS = 2;
 /** The token `POST /__test/tokens` issues, for secret-capture tests. */
 export const ISSUED_TOKEN = "tok_live_9f8e7d6c5b4a3210";
 
+/** The session cookie `POST /__test/login` sets. */
+export const SESSION_COOKIE = "session-cookie-4f3e2d1c";
+
 /** Text body over 500 bytes, for the non-JSON excerpt rule. */
 export const LONG_TEXT_BODY = `${"0123456789".repeat(60)}TAIL-MARKER`;
 
@@ -315,6 +318,12 @@ function createPorterApp(
       body: req.body,
       contentType: req.get("content-type") ?? null,
     });
+  });
+
+  app.post("/__test/login", (_req, res) => {
+    res.cookie("sid", SESSION_COOKIE, { httpOnly: true, maxAge: 60_000 });
+    res.cookie("theme", "dark-theme-value");
+    res.json({ loggedIn: true });
   });
 
   app.get("/__test/mark", (req, res) => {
