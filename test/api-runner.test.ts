@@ -344,6 +344,59 @@ describe("templates", () => {
     ).toEqual([]);
   });
 
+  it("redacts a secret number as the body writes it", async () => {
+    for (const written of [
+      "9.007199254740993e15",
+      "9007199254740993.0",
+      "1.23456789e12",
+      "0.12345678901234567891",
+      "-12345678.50",
+    ]) {
+      const result = await run(
+        flow(`
+  - request: {post: "/__test/reflect?status=500", headers: {content-type: text/plain}, body: '{"token": ${written}, "all": [${written}]}'}
+    capture: {token: {path: "$.token", secret: true}}
+    expect:
+      - status: 200
+`),
+      );
+      expect(result.error?.response?.body).toBe(
+        '{"token": [REDACTED:token], "all": [[REDACTED:token]]}',
+      );
+      expect(result.error?.message).not.toContain(written);
+    }
+  });
+
+  it("returns a failure for a response too deeply nested to handle", async () => {
+    const depth = 50_000;
+    const nested = `${"[".repeat(depth)}"secret-in-the-middle"${"]".repeat(depth)}`;
+    const post = `request: {post: /__test/reflect, headers: {content-type: text/plain}, body: '${nested}'}`;
+
+    const captured = await run(
+      flow(`
+  - ${post}
+    capture: {all: "$"}
+    expect:
+      - status: 200
+`),
+    );
+    expect(captured.error?.message).toBeUndefined();
+
+    const secret = await run(
+      flow(`
+  - ${post}
+    capture: {all: {path: "$", secret: true}}
+    expect:
+      - status: 200
+`),
+    );
+    expect(secret.success).toBe(false);
+    expect(secret.error?.step).toBe(0);
+    expect(secret.error?.message).toContain(
+      "The response could not be checked: Maximum call stack size exceeded",
+    );
+  });
+
   it("fails an embedded object reference, naming the variable", async () => {
     const result = await run(
       flow(`

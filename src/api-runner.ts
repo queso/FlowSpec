@@ -39,7 +39,7 @@ import {
 import { DEFAULT_STEP_TIMEOUT } from "./config.js";
 import { pollUntilPass } from "./file-matchers.js";
 import { resolvePath } from "./matchers.js";
-import { Redactor } from "./redact.js";
+import { MIN_REDACTABLE_LENGTH, Redactor } from "./redact.js";
 import { DEFAULT_TIMEOUT } from "./runner.js";
 import {
   type ApiAssertion,
@@ -348,23 +348,48 @@ interface Attempt {
   parsed?: ParsedBody;
 }
 
-/** The whole numbers inside `value` that lost digits when it was parsed. */
-function* roundedIntegers(value: unknown): Generator<number> {
-  if (isUnsafeInteger(value)) {
-    yield value;
-  } else if (value !== null && typeof value === "object") {
-    for (const item of Object.values(value)) {
-      yield* roundedIntegers(item);
+/** Every number inside `value`. Not recursive, so any nesting depth works. */
+function numbersIn(value: unknown): number[] {
+  const numbers: number[] = [];
+  const pending = [value];
+  while (pending.length > 0) {
+    const item = pending.pop();
+    if (typeof item === "number") {
+      numbers.push(item);
+    } else if (item !== null && typeof item === "object") {
+      for (const member of Object.values(item)) {
+        pending.push(member);
+      }
     }
   }
+  return numbers;
+}
+
+/**
+ * The numbers in a JSON body as they are written there, keyed by the value
+ * they are read as: `1.5e10` and `15000000000` share a key.
+ */
+function numberSpellings(body: string): Map<number, Set<string>> {
+  const spellings = new Map<number, Set<string>>();
+  for (const [spelling] of body.matchAll(/-?\d+(?:\.\d+)?(?:e[+-]?\d+)?/gi)) {
+    const value = Number(spelling);
+    const known = spellings.get(value);
+    if (known) {
+      known.add(spelling);
+    } else {
+      spellings.set(value, new Set([spelling]));
+    }
+  }
+  return spellings;
 }
 
 /**
  * Register the values this step's secret captures read from `parsed`, as
  * soon as each response is parsed. Every message and record built from the
  * response is then redacted before it is excerpted, including when the step
- * fails and never gets to capture. A long number is registered with the
- * digits the body holds, since the parsed value is rounded.
+ * fails and never gets to capture. A number is also registered as the body
+ * writes it, which can differ from the parsed value: a long one is rounded,
+ * and `1.5e10` is printed as 15000000000.
  */
 function registerSecretCaptures(
   step: ApiRequestStep,
@@ -375,6 +400,7 @@ function registerSecretCaptures(
   if (!parsed?.ok) {
     return;
   }
+  let spellings: Map<number, Set<string>> | undefined;
   for (const [name, spec] of Object.entries(step.capture ?? {})) {
     if (typeof spec === "string" || !spec.secret) {
       continue;
@@ -384,10 +410,11 @@ function registerSecretCaptures(
       continue;
     }
     redactor.addCaptureSecret(name, resolved.value);
-    for (const rounded of roundedIntegers(resolved.value)) {
-      for (const [digits] of body.matchAll(/-?\d{16,}/g)) {
-        if (Number(digits) === rounded) {
-          redactor.addCaptureSecret(name, digits);
+    for (const number of new Set(numbersIn(resolved.value))) {
+      spellings ??= numberSpellings(body);
+      for (const spelling of spellings.get(number) ?? []) {
+        if (spelling.length >= MIN_REDACTABLE_LENGTH) {
+          redactor.addCaptureSecret(name, spelling);
         }
       }
     }
@@ -502,7 +529,7 @@ async function runRequestStep(
     if (!resolved.found) {
       return fail(`path "${path}" was not found in the response body`);
     }
-    if (!roundedIntegers(resolved.value).next().done) {
+    if (numbersIn(resolved.value).some(isUnsafeInteger)) {
       return fail(
         `path "${path}" holds a whole number above 9007199254740991, which loses digits when it is read. The service has to send it as a string`,
       );
@@ -576,13 +603,18 @@ export async function runApiFlow(
       ...(index === lastIndex ? (flow.expect ?? []) : []),
     ];
 
-    const outcome = await runRequestStep(
-      step,
-      assertions,
-      ctx,
-      options,
-      redactor,
-    );
+    let outcome: StepOutcome;
+    try {
+      outcome = await runRequestStep(step, assertions, ctx, options, redactor);
+    } catch (error) {
+      // JSON nested thousands of levels deep overflows the stack when it is
+      // compared or printed. The response is left out: its secret captures
+      // may not be registered yet.
+      outcome = {
+        ok: false,
+        message: `The response could not be checked: ${errorMessage(error)}`,
+      };
+    }
     if (!outcome.ok) {
       return finish({
         message: outcome.message,
