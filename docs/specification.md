@@ -221,6 +221,8 @@ A step is either a `request` (with optional `capture`, `expect` and `timeout`) o
 
 A flow-level `expect` is shorthand for assertions on the last step: it is appended to that step's own `expect` and follows the same retry rules. The last step must then be a `request`. An api flow must have at least one assertion, on a step or at flow level.
 
+The top-level keys of an api flow are `name`, `description`, `surface`, `steps` and `expect`. Any other key is a parse error, so a misspelled `expect` cannot drop its assertions.
+
 Steps of the web or CLI grammar (`visit`, `run`, ...) inside an api flow, and their assertions (`visible`, `exit_code`, ...), are parse errors naming the verb and the surface (exit code 2).
 
 #### Assertions

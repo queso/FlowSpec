@@ -40,7 +40,29 @@ export function parseFlowSpec(yamlContent: string): FlowSpec {
     throw new Error(formatZodError(result.error));
   }
 
+  if (result.data.surface === "api") {
+    rejectUnknownApiKeys(parsed as object);
+  }
+
   return result.data;
+}
+
+const API_FLOW_KEYS = ["name", "description", "surface", "steps", "expect"];
+
+/**
+ * `expect` is optional on an api flow, so a misspelled one would drop its
+ * assertions and the flow would pass. Web and CLI flows require `expect`,
+ * and their unknown top-level keys are still ignored.
+ */
+function rejectUnknownApiKeys(flow: object): void {
+  const unknown = Object.keys(flow).filter(
+    (key) => !API_FLOW_KEYS.includes(key),
+  );
+  if (unknown.length > 0) {
+    throw new Error(
+      `Unknown top-level key in a surface: api flow: ${unknown.join(", ")}. Valid keys: ${API_FLOW_KEYS.join(", ")}`,
+    );
+  }
 }
 
 /**

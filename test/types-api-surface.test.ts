@@ -246,6 +246,25 @@ describe("surface: api rejects", () => {
     expect(issueMessages(stepKey)).toContain("retries");
   });
 
+  it("an unknown top-level key, which could be a misspelled expect", () => {
+    const flow = (surface: string, steps: string) => `
+name: typo
+description: the flow-level expect is misspelled
+surface: ${surface}
+steps:
+${steps}
+expect:
+  - ${surface === "api" ? "status: 200" : "exit_code: 0"}
+expects:
+  - json: {path: "$.count", equals: 999}
+`;
+    expect(() =>
+      parseFlowSpec(flow("api", "  - request: {get: /items}")),
+    ).toThrow("Unknown top-level key in a surface: api flow: expects");
+    // Unchanged for the other surfaces.
+    expect(parseFlowSpec(flow("cli", '  - run: "true"')).name).toBe("typo");
+  });
+
   it("json and body together", () => {
     const result = FlowSpecSchema.safeParse(
       requestStep({
