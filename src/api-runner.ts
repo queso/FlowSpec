@@ -99,6 +99,19 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/**
+ * Why a fetch failed. Node's fetch reports a refused connection, a failed
+ * DNS lookup and a reset all as "fetch failed", with the reason in `cause`.
+ */
+function fetchErrorMessage(error: unknown): string {
+  const cause = error instanceof Error ? error.cause : undefined;
+  const reason =
+    cause instanceof Error
+      ? ((cause as NodeJS.ErrnoException).code ?? cause.message)
+      : "";
+  return reason ? `${errorMessage(error)} (${reason})` : errorMessage(error);
+}
+
 interface PreparedRequest {
   method: string;
   url: URL;
@@ -305,7 +318,7 @@ async function send(
         ? answered
           ? `response body not complete within ${requestTimeout}ms`
           : `no response within ${requestTimeout}ms`
-        : errorMessage(error);
+        : fetchErrorMessage(error);
     return {
       ok: false,
       message: `Request failed: ${prepared.method} ${prepared.url}: ${reason}`,

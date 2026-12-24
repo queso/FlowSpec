@@ -1,6 +1,14 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from "vitest";
 import { printableHeader } from "../src/api-assertions";
 import { parseFlowSpec } from "../src/parser";
 import { type RunnerOptions, runFlow } from "../src/runner";
@@ -870,6 +878,43 @@ describe("requests", () => {
     expect(result.success).toBe(false);
     expect(result.error?.step).toBe(0);
     expect(result.error?.message).toContain("Request failed");
+  });
+});
+
+describe("the reason a connection failed", () => {
+  // Bun's own fetch names the reason in its message, so Node's error is
+  // built here: a TypeError "fetch failed" whose cause has the code.
+  const realFetch = globalThis.fetch;
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+
+  it("is added to Node's fetch failed message", async () => {
+    const causes: [Error | undefined, string][] = [
+      [
+        Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:9"), {
+          code: "ECONNREFUSED",
+        }),
+        "fetch failed (ECONNREFUSED)",
+      ],
+      [new Error("other side closed"), "fetch failed (other side closed)"],
+      [undefined, "fetch failed"],
+    ];
+    for (const [cause, message] of causes) {
+      globalThis.fetch = (async () => {
+        throw new TypeError("fetch failed", { cause });
+      }) as unknown as typeof fetch;
+      const result = await run(
+        flow(`
+  - request: {post: /__test/echo/x}
+    expect:
+      - status: 200
+`),
+      );
+      expect(result.error?.message).toBe(
+        `Request failed: POST ${fixture.porterUrl}/__test/echo/x: ${message}`,
+      );
+    }
   });
 });
 
