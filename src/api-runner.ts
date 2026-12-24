@@ -106,6 +106,19 @@ interface PreparedRequest {
   recordedHeaders: Record<string, string>;
 }
 
+/**
+ * A base URL as an error message shows it. Its query, path and userinfo can
+ * hold tokens interpolated from `${VAR}` in the config, which the redactor
+ * does not know about.
+ */
+function printableOrigin(baseUrl: string): string {
+  try {
+    return new URL(baseUrl).origin;
+  } catch {
+    return "is not a valid URL";
+  }
+}
+
 function scalarTemplate(
   value: string | number | boolean,
   ctx: TemplateContext,
@@ -137,7 +150,13 @@ function prepareRequest(
     url = new URL(resolvedTarget, baseUrl);
   } catch {
     throw new Error(
-      `Invalid request URL "${resolvedTarget}" (base URL ${baseUrl})`,
+      `Invalid request URL "${resolvedTarget}" (base URL ${printableOrigin(baseUrl)})`,
+    );
+  }
+  // fetch refuses such a URL with an error that quotes it in full.
+  if (url.username || url.password) {
+    throw new Error(
+      "The request URL holds a username or password, from baseUrl or from the step. Send an Authorization header instead",
     );
   }
 

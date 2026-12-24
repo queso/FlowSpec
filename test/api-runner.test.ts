@@ -804,6 +804,43 @@ describe("requests", () => {
   });
 });
 
+describe("a secret in baseUrl", () => {
+  const secret = "preview-password-1234";
+  const steps = (target: string) =>
+    flow(`
+  - request: {get: "${target}"}
+    expect:
+      - status: 200
+`);
+
+  it("fails without printing or sending a username and password", async () => {
+    const baseUrl = fixture.porterUrl.replace("//", `//qa:${secret}@`);
+    const result = await run(steps("/__test/echo/x"), { baseUrl });
+    expect(result.success).toBe(false);
+    expect(result.error?.message).toContain(
+      "The request URL holds a username or password",
+    );
+    expect(JSON.stringify(result)).not.toContain(secret);
+    expect(fixture.requestLog).toEqual([]);
+
+    // The same baseUrl does not matter to a step with its own absolute URL.
+    const absolute = await run(steps(`${fixture.porterUrl}/__test/echo/x`), {
+      baseUrl,
+    });
+    expect(absolute.success).toBe(true);
+  });
+
+  it("prints only the origin when a step's URL is invalid", async () => {
+    const result = await run(steps("http://"), {
+      baseUrl: `${fixture.porterUrl}/?_ab=${secret}`,
+    });
+    expect(result.error?.message).toContain(
+      `Invalid request URL "http://" (base URL ${fixture.porterUrl})`,
+    );
+    expect(JSON.stringify(result)).not.toContain(secret);
+  });
+});
+
 describe("publicEnv", () => {
   it("leaves a public env value readable while a non-listed env value in the same flow is redacted", async () => {
     const result = await run(

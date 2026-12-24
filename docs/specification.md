@@ -292,7 +292,8 @@ A single request may take up to `stepTimeout` (`--step-timeout`, default 60000 m
 
 #### Base URL, headers and auth
 
-- Relative paths resolve against `baseUrl` (config or `--base-url`).
+- Relative paths resolve against `baseUrl` (config or `--base-url`). As with a web `visit`, its query string is not carried over.
+- A request URL with a username or password (`https://user:password@host`), from `baseUrl` or from the step, fails the step before it is sent. Send an `Authorization` header instead.
 - Absolute URLs are allowed and can come from env, for example `"{env.PLATFORM_FAKE_URL}/__calls"`.
 - Config-level `headers` apply under the same `headersScope` rules as the web surface: `origin` (the default) sends them only to requests to `baseUrl`'s origin, `all` sends them to every request. A step's own `headers` replace config headers with the same name (compared case-insensitively).
 - Auth is a header built from env, such as `Authorization: "Bearer {env.PORTER_BUY_KEY}"`. Several keys with different scopes are several env variables.
