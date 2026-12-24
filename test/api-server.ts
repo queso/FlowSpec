@@ -372,6 +372,14 @@ function createPorterApp(
     res.json({ n, ready: n >= 3 });
   });
 
+  // Answers 503 until the third call per name.
+  const flaky = new Map<string, number>();
+  app.get("/__test/flaky/:name", (req, res) => {
+    const n = (flaky.get(req.params.name) ?? 0) + 1;
+    flaky.set(req.params.name, n);
+    res.status(n >= 3 ? 200 : 503).json({ n });
+  });
+
   // Sends the request body back unchanged with the status from ?status=,
   // so a test controls exactly where each byte of the response body sits.
   app.post("/__test/reflect", (req, res) => {

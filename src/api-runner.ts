@@ -7,7 +7,7 @@
  *      values). A missing capture fails the step before anything is sent.
  *   2. Send the request and check all of the step's assertions (its own
  *      `expect`, plus the flow-level `expect` on the last step) against the
- *      response.
+ *      response. A step with none fails on a 4xx or 5xx status.
  *   3. GET and HEAD only: while any assertion fails, re-send and re-check
  *      until all pass or the retry budget expires. Every other method is
  *      sent exactly once.
@@ -438,6 +438,10 @@ async function runRequestStep(
     }
     const parsed = parseBody(sent.response.body);
     registerSecretCaptures(step, sent.response.body, parsed, redactor);
+    if (resolvedAssertions.length === 0 && sent.response.status >= 400) {
+      last = { response: sent.response, parsed };
+      return `Got status ${sent.response.status}, and the step has no expect. Add one to allow it. Body: ${bodyExcerpt(sent.response.body, redact)}`;
+    }
     for (const assertion of resolvedAssertions) {
       const failure = evaluateApiAssertion(
         assertion,

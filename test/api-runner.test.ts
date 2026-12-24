@@ -144,6 +144,67 @@ describe("per-step and flow-level expect", () => {
   });
 });
 
+describe("a step with no expect", () => {
+  const steps = (request: string) =>
+    flow(`
+  - request: ${request}
+  - request: {get: /__test/echo/last}
+    expect:
+      - status: 200
+`);
+
+  it("fails on a 4xx or 5xx status, and passes below 400", async () => {
+    for (const [status, passes] of [
+      [200, true],
+      [399, true],
+      [400, false],
+      [503, false],
+    ]) {
+      fixture.resetObservations();
+      const result = await run(
+        steps(`{post: "/__test/reflect?status=${status}", json: {a: 1}}`),
+      );
+      expect(result.success).toBe(passes as boolean);
+      expect(fixture.requestCount("POST", "/__test/reflect")).toBe(1);
+      expect(fixture.requestCount("GET", "/__test/echo/last")).toBe(
+        passes ? 1 : 0,
+      );
+      if (!passes) {
+        expect(result.error?.step).toBe(0);
+        expect(result.error?.message).toBe(
+          `Got status ${status}, and the step has no expect. Add one to allow it. Body: {"a":1}`,
+        );
+      }
+    }
+  });
+
+  it("is retried on a GET like a failed assertion", async () => {
+    const result = await run(steps(`{get: /__test/flaky/no-expect}`));
+    expect(result.error?.message).toBeUndefined();
+    expect(fixture.requestCount("GET", "/__test/flaky/no-expect")).toBe(3);
+  });
+
+  it("does not apply when the step or the flow has an expect", async () => {
+    const own = await run(
+      flow(`
+  - request: {post: "/__test/reflect?status=404", json: {a: 1}}
+    expect:
+      - json: {path: "$.a", equals: 1}
+`),
+    );
+    expect(own.success).toBe(true);
+    const flowLevel = await run(
+      flow(
+        `
+  - request: {post: "/__test/reflect?status=404", json: {a: 1}}
+`,
+        "  - status: 404",
+      ),
+    );
+    expect(flowLevel.success).toBe(true);
+  });
+});
+
 describe("templates", () => {
   it("substitute captures and env into path, query, headers, json and assertion values, keeping types", async () => {
     const result = await run(

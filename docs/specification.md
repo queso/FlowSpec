@@ -215,7 +215,7 @@ The last step counts only the platform calls for this flow's own order, so calls
 |---|---|
 | `request` | Exactly one method key (`get`, `head`, `post`, `put`, `patch`, `delete`) whose value is a path or absolute URL. Optional `headers` (map), `query` (map), and one of `json` (any YAML value, sent as JSON with `Content-Type: application/json` unless the step sets its own `Content-Type`) or `body` (string). GET and HEAD requests cannot have `json` or `body`. |
 | `capture` | Map of variable name to JSONPath, read from this step's response body. `{path: "$.token", secret: true}` marks the value as a secret (see Redaction). |
-| `expect` | Assertions on this step's response. |
+| `expect` | Assertions on this step's response. A step with none, here or at flow level, fails when the status is 400 or higher; a GET or HEAD is retried first, as after a failed assertion. |
 | `timeout` | Retry budget in milliseconds for this step, overriding `--timeout`. `0` means send once and check once. Only valid on GET and HEAD steps; on any other method it is a parse error, since those steps are never retried. |
 | `wait` | A step of its own: `wait: <ms>`. Sleeps and sends nothing. |
 
