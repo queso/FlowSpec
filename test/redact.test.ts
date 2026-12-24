@@ -80,6 +80,43 @@ describe("Redactor", () => {
     expect(warnings).toEqual([]);
   });
 
+  it("redacts a config header the way it is sent, without surrounding whitespace", () => {
+    const { redactor } = redactorWithWarnings();
+    redactor.addConfigHeader("x-token", "  header-value-1234 ");
+    redactor.addConfigHeader("authorization", " Bearer credential-5678 ");
+    expect(redactor.redact("got header-value-1234")).toBe(
+      "got [REDACTED:x-token]",
+    );
+    expect(redactor.redact("got credential-5678.")).toBe(
+      "got [REDACTED:authorization].",
+    );
+  });
+
+  it("registers a secret that holds an unpaired surrogate", () => {
+    const { redactor } = redactorWithWarnings();
+    const value = "broken-\ud800-value";
+    redactor.addCaptureSecret("creds", { token: value });
+    expect(redactor.redact(`x ${value} y`)).toBe("x [REDACTED:creds] y");
+  });
+
+  it("redacts the start of a secret in front of a truncation marker", () => {
+    const { redactor } = redactorWithWarnings();
+    redactor.addEnvSecret("KEY", "QZXV9secretABC");
+    expect(redactor.redact("out QZXV9sec[truncated] end")).toBe(
+      "out [REDACTED:KEY][truncated] end",
+    );
+    expect(redactor.redact("out QZX[truncated]")).toBe("out QZX[truncated]");
+    expect(redactor.redact("out QZXV9sec")).toBe("out QZXV9sec");
+  });
+
+  it("redacts a number that is a secret and leaves other numbers alone", () => {
+    const { redactor } = redactorWithWarnings();
+    redactor.addCaptureSecret("account", 1234567890123);
+    expect(
+      redactor.redactDeep({ account: 1234567890123, status: 500 }),
+    ).toEqual({ account: "[REDACTED:account]", status: 500 });
+  });
+
   it("replaces a longer secret before a shorter one it contains", () => {
     const { redactor } = redactorWithWarnings();
     redactor.addEnvSecret("SHORTER", "abcdefgh");

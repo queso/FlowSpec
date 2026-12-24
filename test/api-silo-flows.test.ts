@@ -118,6 +118,9 @@ describe("silo example flows", () => {
 
       const result = await runCli(PASSING_DIR, env, fixture.porterUrl, cwd);
 
+      // Checked first, so a failing assertion below cannot skip it.
+      expect(result.stdout + result.stderr).not.toContain(QUOTE_KEY);
+      expect(result.stdout + result.stderr).not.toContain(BUY_KEY);
       expect(result.stderr).toBe("");
       expect(result.exitCode).toBe(0);
       for (const name of [
@@ -142,16 +145,14 @@ describe("silo example flows", () => {
         entry.startsWith("GET /tiktok/arcane/labels/pkg_"),
       );
       expect(labelLookups).toHaveLength(2);
-
-      // Keys never appear in output.
-      expect(result.stdout).not.toContain(QUOTE_KEY);
-      expect(result.stdout).not.toContain(BUY_KEY);
     });
 
     it("the timeout: 0 check on a late label fails after one lookup", async () => {
       fixture.resetObservations();
       const result = await runCli(LATE_DIR, env, fixture.porterUrl, cwd);
 
+      expect(result.stdout + result.stderr).not.toContain(QUOTE_KEY);
+      expect(result.stdout + result.stderr).not.toContain(BUY_KEY);
       expect(result.exitCode).toBe(1);
       expect(result.stdout).toContain("✗ tiktok-label-exists-immediately");
       expect(result.stdout).toContain("Expected status 200 but got 404");
@@ -160,7 +161,6 @@ describe("silo example flows", () => {
         entry.startsWith("GET /tiktok/arcane/labels/pkg_"),
       );
       expect(labelLookups).toHaveLength(1);
-      expect(result.stdout).not.toContain(BUY_KEY);
     });
   });
 });

@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   collectEnvReferences,
+  formatUnsetEnv,
   resolveJsonTemplates,
+  resolveStringTemplate,
   resolveTemplate,
   type TemplateContext,
   TemplateError,
+  unsetEnvReferences,
 } from "../src/api-template";
 import { parseFlowSpec } from "../src/parser";
 import { asApiFlow } from "../src/types";
@@ -25,6 +28,48 @@ function thrownMessage(fn: () => unknown): string {
   }
   throw new Error("expected a TemplateError");
 }
+
+describe("resolveStringTemplate", () => {
+  it("turns a whole-string number reference into a string", () => {
+    expect(resolveStringTemplate("{count}", context({ count: 3 }))).toBe("3");
+  });
+
+  it("rejects an object, an array and null", () => {
+    const ctx = context({ obj: { a: 1 }, ids: ["a"], none: null });
+    for (const [name, kind] of [
+      ["obj", "an object"],
+      ["ids", "an array"],
+      ["none", "null"],
+    ]) {
+      expect(
+        thrownMessage(() => resolveStringTemplate(`{${name}}`, ctx)),
+      ).toContain(`resolves to ${kind}, but this field needs a string`);
+    }
+  });
+});
+
+describe("unsetEnvReferences", () => {
+  it("reports absent and undefined names with their location, not set ones", () => {
+    const flow = asApiFlow(
+      parseFlowSpec(`
+name: env
+description: env references
+surface: api
+steps:
+  - request: {get: "/{env.ABSENT}/{env.UNDEFINED}/{env.PRESENT}"}
+    expect:
+      - status: 200
+`),
+    );
+    const unset = unsetEnvReferences(flow, {
+      UNDEFINED: undefined,
+      PRESENT: "x",
+    });
+    expect(unset.map(({ name }) => name)).toEqual(["ABSENT", "UNDEFINED"]);
+    expect(formatUnsetEnv(unset)).toContain('"ABSENT" is not set');
+    expect(formatUnsetEnv(unset)).toContain("steps.0.request.get");
+  });
+});
 
 describe("resolveTemplate", () => {
   it("keeps the captured value's type for a whole-string reference", () => {

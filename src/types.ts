@@ -445,7 +445,10 @@ const ApiHeaderAssertionSchema = z
   .object({
     header: z
       .object({
-        name: nonEmptyString("name"),
+        name: nonEmptyString("name").regex(
+          /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/,
+          "header name can only use letters, digits and !#$%&'*+-.^_`|~",
+        ),
         equals: z.string().optional(),
         contains: nonEmptyString("contains").optional(),
       })

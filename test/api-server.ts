@@ -322,6 +322,10 @@ function createPorterApp(
     res.json({ marked: true });
   });
 
+  app.get("/__test/redirect", (_req, res) => {
+    res.redirect(302, "/__test/echo/redirected");
+  });
+
   app.get("/__test/slow", async (req, res) => {
     await sleep(Number(req.query.ms ?? 0));
     res.json({ slow: true });

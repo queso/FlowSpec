@@ -375,6 +375,16 @@ describe("surface: api rejects", () => {
     );
   });
 
+  it("a header assertion whose name is not a valid header name", () => {
+    const result = FlowSpecSchema.safeParse(
+      requestStep({
+        request: { get: "/a" },
+        expect: [{ header: { name: "bad name", equals: "x" } }],
+      }),
+    );
+    expect(result.success).toBe(false);
+  });
+
   it("a non-integer status and a non-positive latency_under", () => {
     expect(
       FlowSpecSchema.safeParse(

@@ -101,7 +101,8 @@ interface PreparedRequest {
   url: URL;
   headers: Headers;
   body?: string;
-  record: ApiRequestRecord;
+  /** Header values as they are recorded: config values are placeholders. */
+  recordedHeaders: Record<string, string>;
 }
 
 function scalarTemplate(
@@ -115,14 +116,12 @@ function scalarTemplate(
 
 /**
  * Build the request a step sends. Throws TemplateError for an unresolvable
- * template and Error for an unusable URL or header. The recorded body is
- * redacted with `redact` before it is cut to an excerpt.
+ * template and Error for an unusable URL or header.
  */
 function prepareRequest(
   request: ApiRequest,
   ctx: TemplateContext,
   options: ApiRunOptions,
-  redact: Redact,
 ): PreparedRequest {
   const method = requestMethod(request);
   const target = method ? request[method] : undefined;
@@ -187,12 +186,26 @@ function prepareRequest(
     url,
     headers,
     body,
-    record: {
-      method: method.toUpperCase(),
-      url: url.toString(),
-      headers: recordedHeaders,
-      ...(body !== undefined ? { body: bodyExcerpt(body, redact) } : {}),
-    },
+    recordedHeaders,
+  };
+}
+
+/**
+ * The request as a failure reports it. Built after the response's secret
+ * captures are registered: the body is cut to an excerpt here, and a secret
+ * first learned from the response must be redacted before the cut.
+ */
+function requestRecord(
+  prepared: PreparedRequest,
+  redact: Redact,
+): ApiRequestRecord {
+  return {
+    method: prepared.method,
+    url: prepared.url.toString(),
+    headers: prepared.recordedHeaders,
+    ...(prepared.body !== undefined
+      ? { body: bodyExcerpt(prepared.body, redact) }
+      : {}),
   };
 }
 
@@ -233,6 +246,7 @@ async function send(
   requestTimeout: number,
 ): Promise<SendOutcome> {
   const started = performance.now();
+  let answered = false;
   try {
     const response = await fetch(prepared.url, {
       method: prepared.method,
@@ -243,6 +257,7 @@ async function send(
       redirect: "manual",
       signal: AbortSignal.timeout(requestTimeout),
     });
+    answered = true;
     const body = prepared.method === "HEAD" ? "" : await response.text();
     return {
       ok: true,
@@ -256,7 +271,9 @@ async function send(
   } catch (error) {
     const reason =
       error instanceof Error && error.name === "TimeoutError"
-        ? `no response within ${requestTimeout}ms`
+        ? answered
+          ? `response body not complete within ${requestTimeout}ms`
+          : `no response within ${requestTimeout}ms`
         : errorMessage(error);
     return {
       ok: false,
@@ -327,7 +344,7 @@ async function runRequestStep(
   let prepared: PreparedRequest;
   let resolvedAssertions: ApiAssertion[];
   try {
-    prepared = prepareRequest(step.request, ctx, options, redact);
+    prepared = prepareRequest(step.request, ctx, options);
     resolvedAssertions = assertions.map((assertion) =>
       resolveAssertion(assertion, ctx),
     );
@@ -382,7 +399,7 @@ async function runRequestStep(
     return {
       ok: false,
       message: `${failure}${retried}`,
-      request: prepared.record,
+      request: requestRecord(prepared, redact),
       response: last.response
         ? responseRecord(last.response, redact)
         : undefined,
@@ -396,7 +413,7 @@ async function runRequestStep(
     const fail = (reason: string): StepOutcome => ({
       ok: false,
       message: `Capture "${name}" failed: ${reason}`,
-      request: prepared.record,
+      request: requestRecord(prepared, redact),
       response: last.response
         ? responseRecord(last.response, redact)
         : undefined,

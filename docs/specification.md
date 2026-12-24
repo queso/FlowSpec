@@ -215,6 +215,8 @@ The last step counts only the platform calls for this flow's own order, so calls
 | `timeout` | Retry budget in milliseconds for this step, overriding `--timeout`. `0` means send once and check once. Only valid on GET and HEAD steps; on any other method it is a parse error, since those steps are never retried. |
 | `wait` | A step of its own: `wait: <ms>`. Sleeps and sends nothing. |
 
+Captured values are put into a request as they are, without URL encoding, so a captured path or absolute URL works as a request target. Put a value that needs encoding in `query`. When a target starts with a captured value, the response that supplied it decides which host receives the step's own headers.
+
 A step is either a `request` (with optional `capture`, `expect` and `timeout`) or a `wait`. There is no `setup` block on an api flow; a setup request is the flow's first step. Config-level `setup` is web-only and is not applied.
 
 A flow-level `expect` is shorthand for assertions on the last step: it is appended to that step's own `expect` and follows the same retry rules. The last step must then be a `request`. An api flow must have at least one assertion, on a step or at flow level.
@@ -266,7 +268,7 @@ Flow variables are separate from the `${VAR}` syntax in `flowspec.config.yaml`. 
 
 The retry budget is the step's `timeout` if it has one, otherwise `--timeout` (config `timeout`). Polling uses the same interval as web assertions.
 
-- **GET and HEAD:** if any of the step's assertions fails, the request is sent again and all of the step's assertions are checked against the new response, until they all pass or the budget expires. This includes `status`, so a job that answers 202 and later 200 can be polled. `capture` reads from the response that passed. A connection error counts as a failed attempt.
+- **GET and HEAD:** if any of the step's assertions fails, the request is sent again and all of the step's assertions are checked against the new response, until they all pass or the budget expires. This includes `status`, so a job that answers 202 and later 200 can be polled. `capture` reads from the response that passed. A connection error counts as a failed attempt. The budget limits when a retry can start: a request already sent when it expires still has its full `stepTimeout` to answer.
 - **POST, PUT, PATCH, DELETE:** the request is sent once and every assertion is checked once against that response. FlowSpec never re-sends one of these on its own.
 - **`timeout: 0` on a GET:** the first response is the only one checked. Use it for checks that must be true immediately, such as a label existing right after the buy.
 - `latency_under` is checked against the response it is evaluated on. A slow first response that is retried and comes back fast passes. Use `timeout: 0` when the first response must be fast.
@@ -301,7 +303,7 @@ A single request may take up to `stepTimeout` (`--step-timeout`, default 60000 m
   ```
 
 - A capture marked `secret: true` is a secret from the moment it is captured. When it holds an object or array, every string and number inside it is a secret too.
-- Every occurrence of a secret in run output is replaced with `[REDACTED:NAME]` (the env variable name or the capture name). This covers failure messages, including expected values that came from a secret, and the request and response recorded for a failing step. The JSON-escaped and URL-encoded forms of a secret are replaced too.
+- Every occurrence of a secret in run output is replaced with `[REDACTED:NAME]` (the env variable name or the capture name). This covers failure messages, including expected values that came from a secret, and the request and response recorded for a failing step. The JSON-escaped and URL-encoded forms of a secret are replaced too. Where an excerpt cuts a secret in two, the part before `[truncated]` is replaced if it is at least 4 characters long.
 - Secret values shorter than 8 characters are not redacted, since replacing a short substring everywhere would mangle unrelated output. FlowSpec prints a warning naming the variable to stderr instead. A value that is not meant to be secret belongs in `publicEnv`, which also silences the warning.
 - Config-level header values are recorded as `[config header]`, not their value. If a response reflects one, it is replaced with `[REDACTED:<header name>]`. This does not apply to `Accept`, `Accept-Encoding`, `Accept-Language`, `Cache-Control`, `Content-Type` and `User-Agent`, or to values shorter than 8 characters.
 

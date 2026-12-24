@@ -32,12 +32,34 @@ export function bodyExcerpt(
   text: string,
   redact: Redact = noRedaction,
 ): string {
-  const redacted = redact(text);
+  const redacted = redact(redactJsonStrings(text, redact));
   const bytes = Buffer.from(redacted, "utf-8");
   if (bytes.length <= BODY_EXCERPT_BYTES) {
     return redacted;
   }
   return `${bytes.subarray(0, BODY_EXCERPT_BYTES).toString("utf-8")}${TRUNCATION_MARKER}`;
+}
+
+/**
+ * Redact the decoded value of each string in a JSON body.
+ *
+ * JSON allows several spellings of one string: PHP writes "/" as "\/", and
+ * any character can be a \u escape. A secret spelled another way than
+ * JSON.stringify spells it does not match in the raw text. Strings that hold
+ * no secret, and text that is not JSON, are returned as they were.
+ */
+function redactJsonStrings(text: string, redact: Redact): string {
+  if (!text.includes("\\") || !parseBody(text).ok) {
+    return text;
+  }
+  return text.replace(/"(?:[^"\\]|\\.)*"/g, (literal) => {
+    if (!literal.includes("\\")) {
+      return literal;
+    }
+    const decoded: string = JSON.parse(literal);
+    const redacted = redact(decoded);
+    return redacted === decoded ? literal : JSON.stringify(redacted);
+  });
 }
 
 export interface ApiResponseSnapshot {
@@ -48,19 +70,18 @@ export interface ApiResponseSnapshot {
   latencyMs: number;
 }
 
-export type ParsedBody =
-  | { ok: true; value: unknown }
-  | { ok: false; reason: string };
+export type ParsedBody = { ok: true; value: unknown } | { ok: false };
 
-/** Parse a response body as JSON without throwing. */
+/**
+ * Parse a response body as JSON without throwing. The parser's message is
+ * dropped: it can quote the first few characters of the body, and part of a
+ * secret is not recognized by redaction.
+ */
 export function parseBody(body: string): ParsedBody {
   try {
     return { ok: true, value: JSON.parse(body) };
-  } catch (error) {
-    return {
-      ok: false,
-      reason: error instanceof Error ? error.message : String(error),
-    };
+  } catch {
+    return { ok: false };
   }
 }
 
@@ -91,7 +112,7 @@ function evaluateJson(
     boundedExcerpt(redact(JSON.stringify(value) ?? String(value)));
 
   if (!parsed.ok) {
-    return `json ${path}: response body is not valid JSON (${parsed.reason}). First ${BODY_EXCERPT_BYTES} bytes: ${bodyExcerpt(response.body, redact)}`;
+    return `json ${path}: response body is not valid JSON. First ${BODY_EXCERPT_BYTES} bytes: ${bodyExcerpt(response.body, redact)}`;
   }
 
   const resolved = resolvePath(parsed.value, path);

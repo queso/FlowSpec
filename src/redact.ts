@@ -28,10 +28,25 @@ const NON_SECRET_HEADERS = new Set([
   "user-agent",
 ]);
 
+/** What the excerpt helpers append where they cut a text. */
+const TRUNCATION_MARKER = "[truncated]";
+
+/**
+ * The shortest start of a secret that is redacted in front of a truncation
+ * marker. Anything shorter matches ordinary text too often.
+ */
+const MIN_CUT_LENGTH = 4;
+
 interface Secret {
   label: string;
   /** The forms the value can take in output: raw, JSON-escaped, URL-encoded. */
   forms: string[];
+}
+
+interface Replacement {
+  form: string;
+  label: string;
+  pattern: RegExp;
 }
 
 function secretString(value: unknown): string {
@@ -69,14 +84,25 @@ function encodedForms(value: string): string[] {
   const forms = new Set([
     value,
     JSON.stringify(value).slice(1, -1),
-    encodeURIComponent(value),
     new URLSearchParams({ v: value }).toString().slice(2),
   ]);
+  try {
+    forms.add(encodeURIComponent(value));
+  } catch {
+    // An unpaired surrogate, which JSON allows, has no percent-encoded form.
+  }
   return [...forms];
+}
+
+/** `value` as an HTTP header carries it, without surrounding whitespace. */
+function headerForm(value: string): string {
+  return value.replace(/^[\t\n\r ]+/, "").replace(/[\t\n\r ]+$/, "");
 }
 
 export class Redactor {
   private readonly secrets: Secret[] = [];
+  /** Every form of every secret, longest first; rebuilt after a new secret. */
+  private replacements: Replacement[] | undefined;
   private readonly seenLabels = new Set<string>();
   private readonly warnedReferences = new Set<string>();
 
@@ -114,7 +140,9 @@ export class Redactor {
     if (NON_SECRET_HEADERS.has(name.toLowerCase())) {
       return;
     }
-    const credential = /^(?:Basic|Bearer|Token)\s+(.+)$/i.exec(value)?.[1];
+    const credential = /^(?:Basic|Bearer|Token)\s+(.+)$/i.exec(
+      headerForm(value),
+    )?.[1];
     for (const text of credential ? [value, credential] : [value]) {
       if (text.length >= MIN_REDACTABLE_LENGTH) {
         this.add(name, name, text);
@@ -140,25 +168,65 @@ export class Redactor {
       return;
     }
     this.seenLabels.add(key);
-    this.secrets.push({ label, forms: encodedForms(text) });
+    const forms = encodedForms(text);
+    const sent = headerForm(text);
+    if (sent !== text && sent.length >= MIN_REDACTABLE_LENGTH) {
+      forms.push(...encodedForms(sent));
+    }
+    this.secrets.push({ label, forms });
+    this.replacements = undefined;
   }
 
   /** Replace every known secret in `text`, longest first. */
   redact(text: string): string {
-    const replacements = this.secrets
-      .flatMap((secret) =>
-        secret.forms.map((form) => ({ form, label: secret.label })),
+    this.replacements ??= this.secrets
+      .flatMap(({ label, forms }) =>
+        forms.map((form) => ({ form, label, pattern: formPattern(form) })),
       )
       .sort((a, b) => b.form.length - a.form.length);
+    const replacements = this.replacements;
 
     let result = text;
-    for (const { form, label } of replacements) {
-      result = result.replace(formPattern(form), () => `[REDACTED:${label}]`);
+    for (const { pattern, label } of replacements) {
+      result = result.replace(pattern, () => `[REDACTED:${label}]`);
     }
-    return result;
+    return this.redactCutSecrets(result, replacements);
   }
 
-  /** A copy of `value` with every string inside it redacted. */
+  /**
+   * Replace the start of a secret that was cut off by an excerpt. The CLI
+   * surface bounds its output before it reaches the redactor, so a secret
+   * across the cut is no longer a whole occurrence.
+   */
+  private redactCutSecrets(
+    text: string,
+    replacements: readonly Replacement[],
+  ): string {
+    const parts = text.split(TRUNCATION_MARKER);
+    const last = parts.pop() ?? "";
+    const cleaned = parts.map((part) => {
+      let cut = { at: part.length, label: "" };
+      for (const { form, label } of replacements) {
+        const head = form.slice(0, MIN_CUT_LENGTH);
+        let at = part.indexOf(head, part.length - form.length + 1);
+        while (at !== -1 && at < cut.at) {
+          if (form.startsWith(part.slice(at))) {
+            cut = { at, label };
+          }
+          at = part.indexOf(head, at + 1);
+        }
+      }
+      return cut.at < part.length
+        ? `${part.slice(0, cut.at)}[REDACTED:${cut.label}]`
+        : part;
+    });
+    return [...cleaned, last].join(TRUNCATION_MARKER);
+  }
+
+  /**
+   * A copy of `value` with every string inside it redacted. A number that
+   * contains a secret becomes the redacted string.
+   */
   redactDeep<T>(value: T): T {
     return this.walk(value) as T;
   }
@@ -166,6 +234,11 @@ export class Redactor {
   private walk(value: unknown): unknown {
     if (typeof value === "string") {
       return this.redact(value);
+    }
+    if (typeof value === "number") {
+      const text = String(value);
+      const redacted = this.redact(text);
+      return redacted === text ? value : redacted;
     }
     if (Array.isArray(value)) {
       return value.map((item) => this.walk(item));

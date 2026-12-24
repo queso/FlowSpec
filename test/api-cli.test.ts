@@ -136,6 +136,18 @@ describe("execution order", () => {
   });
 });
 
+describe("overlapping paths", () => {
+  it("runs a file reached twice once, at its first position", async () => {
+    writeFlow("a.flow.yaml", markFlow("a"));
+    const b = writeFlow("b.flow.yaml", markFlow("b"));
+
+    const result = await runCli([b, workdir, b]);
+
+    expect(result.exitCode).toBe(0);
+    expect(fixture.marks).toEqual(["b:start", "b:end", "a:start", "a:end"]);
+  });
+});
+
 describe("unset env references", () => {
   it("fail the run at load time, before any flow sends a request", async () => {
     writeFlow(
@@ -178,6 +190,43 @@ steps:
 });
 
 describe("redaction", () => {
+  it("keeps the start of a secret out of a CLI flow's clipped output", async () => {
+    // CLI excerpts are cut at 200 characters: 10 of the secret's are kept.
+    writeFlow(
+      "a-cli.flow.yaml",
+      `
+name: prints-secret
+description: a failing command whose output is cut inside a secret
+surface: cli
+steps:
+  - run: [node, -e, "console.log('y'.repeat(190) + process.env.E2E_SECRET_KEY); process.exit(3)"]
+    expect_exit: 0
+expect:
+  - exit_code: 0
+`,
+    );
+    writeFlow(
+      "b-api.flow.yaml",
+      `
+name: uses-secret
+description: reads the secret, which makes it a secret for the whole run
+surface: api
+steps:
+  - request:
+      get: /__test/echo/x
+      headers: {X-Key: "{env.E2E_SECRET_KEY}"}
+    expect:
+      - status: 200
+`,
+    );
+
+    const result = await runCli([workdir], { E2E_SECRET_KEY: SECRET_KEY });
+
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout).toContain("[REDACTED:E2E_SECRET_KEY][truncated]");
+    expect(result.stdout + result.stderr).not.toContain(SECRET_KEY.slice(0, 8));
+  });
+
   it("keeps env values out of failure messages, expected values and recorded request headers", async () => {
     const flowPath = writeFlow(
       "leaks.flow.yaml",

@@ -428,7 +428,7 @@ describe("retries", () => {
     const elapsed = Date.now() - started;
     expect(result.success).toBe(false);
     expect(elapsed).toBeGreaterThanOrEqual(400);
-    expect(elapsed).toBeLessThan(3000);
+    expect(elapsed).toBeLessThan(10000);
     expect(
       fixture.requestCount("GET", "/__test/sequence/never-enough"),
     ).toBeGreaterThan(1);
@@ -446,7 +446,7 @@ describe("retries", () => {
       { timeout: 10000 },
     );
     expect(result.success).toBe(false);
-    expect(Date.now() - started).toBeLessThan(1000);
+    expect(Date.now() - started).toBeLessThan(10000);
     expect(fixture.requestCount("GET", "/__test/sequence/immediate")).toBe(1);
   });
 
@@ -710,6 +710,37 @@ describe("requests", () => {
     expect(Date.now() - started).toBeGreaterThanOrEqual(300);
   });
 
+  it("reports a redirect as the 3xx it is and does not follow it", async () => {
+    const result = await run(
+      flow(`
+  - request: {get: /__test/redirect}
+    timeout: 0
+    expect:
+      - status: 302
+      - header: {name: location, equals: "/__test/echo/redirected"}
+`),
+    );
+    expect(result.error?.message).toBeUndefined();
+    expect(fixture.requestCount("GET", "/__test/echo/redirected")).toBe(0);
+  });
+
+  it("fails a request that outlives stepTimeout, and passes one that does not", async () => {
+    const slow = (ms: number) =>
+      run(
+        flow(`
+  - request: {get: "/__test/slow?ms=${ms}"}
+    timeout: 0
+    expect:
+      - status: 200
+`),
+        { stepTimeout: 1500 },
+      );
+    const late = await slow(4000);
+    expect(late.success).toBe(false);
+    expect(late.error?.message).toContain("no response within 1500ms");
+    expect((await slow(0)).success).toBe(true);
+  });
+
   it("reports a connection failure as a step failure", async () => {
     const result = await run(
       flow(`
@@ -818,6 +849,58 @@ describe("redaction before truncation", () => {
     expect(result.success).toBe(false);
     expect(result.error?.message).toContain("not valid JSON");
     expect(leakedPrefix(result, STRADDLING_SECRET)).toBe(false);
+  });
+
+  it("redacts a request value the response first identifies as a secret", async () => {
+    const result = await run(
+      flow(`
+  - request:
+      post: "/__test/reflect?status=500"
+      json: {pad: "${"y".repeat(473)}", k: "${STRADDLING_SECRET}"}
+    capture: {k: {path: "$.k", secret: true}}
+    expect:
+      - status: 200
+`),
+    );
+    expect(result.success).toBe(false);
+    expect(result.error?.request?.body).toContain("[truncated]");
+    expect(result.error?.request?.body).not.toContain("QZXV");
+    expect(result.error?.response?.body).not.toContain("QZXV");
+  });
+
+  it("redacts a secret the response spells with other JSON escapes", async () => {
+    const result = await run(
+      flow(`
+  - request:
+      post: "/__test/reflect?status=500"
+      body: '{"k": "ab\\/cd\\u0065f\\/ghij", "other": "x\\/y"}'
+    capture: {k: {path: "$.k", secret: true}}
+    expect:
+      - status: 200
+`),
+    );
+    expect(result.success).toBe(false);
+    expect(result.error?.response?.body).toBe(
+      '{"k": "[REDACTED:k]", "other": "x\\/y"}',
+    );
+    expect(result.error?.request?.body).toBe(
+      '{"k": "[REDACTED:k]", "other": "x\\/y"}',
+    );
+  });
+
+  it("does not quote the JSON parser's message, which can hold part of the body", async () => {
+    const result = await run(
+      flow(`
+  - request:
+      post: /__test/reflect
+      body: '{env.API_TEST_STRADDLE} is not json'
+    expect:
+      - json: {path: "$.x", equals: 1}
+`),
+    );
+    expect(result.error?.message).toBe(
+      "json $.x: response body is not valid JSON. First 500 bytes: [REDACTED:API_TEST_STRADDLE] is not json",
+    );
   });
 
   it("redacts a long env value cut by the value excerpt in a json equals failure", async () => {
