@@ -77,7 +77,7 @@ Exit codes:
   1  One or more flows failed
   2  Parse error, a malformed --header, a config file that fails to load
      or validate (invalid YAML, schema, or an unset \${VAR}), or an api
-     flow that references an unset {env.NAME}
+     flow that references an unset or empty {env.NAME}
 `);
 }
 

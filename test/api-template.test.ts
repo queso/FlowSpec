@@ -71,6 +71,34 @@ steps:
   });
 });
 
+describe("an empty env value", () => {
+  it("is reported as empty, at load time and when a template is resolved", () => {
+    const flow = asApiFlow(
+      parseFlowSpec(`
+name: env
+description: env references
+surface: api
+steps:
+  - request: {get: "/{env.EMPTY}/{env.ZERO}/{env.ABSENT}"}
+    expect:
+      - status: 200
+`),
+    );
+    const message = formatUnsetEnv(
+      unsetEnvReferences(flow, { EMPTY: "", ZERO: "0" }),
+    );
+    expect(message).toBe(
+      `Environment variable "EMPTY" is empty (referenced as {env.EMPTY} at steps.0.request.get)
+Environment variable "ABSENT" is not set (referenced as {env.ABSENT} at steps.0.request.get)`,
+    );
+    expect(
+      thrownMessage(() =>
+        resolveTemplate("Bearer {env.EMPTY}", context({}, { EMPTY: "" })),
+      ),
+    ).toBe('Environment variable "EMPTY" is empty (referenced as {env.EMPTY})');
+  });
+});
+
 describe("resolveTemplate", () => {
   it("keeps the captured value's type for a whole-string reference", () => {
     const ctx = context({

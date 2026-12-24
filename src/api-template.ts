@@ -104,9 +104,9 @@ function readReference(
     const value = Object.hasOwn(ctx.env, segment.name)
       ? ctx.env[segment.name]
       : undefined;
-    if (value === undefined) {
+    if (!value) {
       throw new TemplateError(
-        `Environment variable "${segment.name}" is not set (referenced as {env.${segment.name}})`,
+        `Environment variable "${segment.name}" ${value === "" ? "is empty" : "is not set"} (referenced as {env.${segment.name}})`,
       );
     }
     return value;
@@ -202,6 +202,8 @@ export interface EnvReference {
   name: string;
   /** Dot path to the field holding the reference, e.g. "steps.0.request.headers.Authorization". */
   location: string;
+  /** Set on a reference that unsetEnvReferences reports for an empty value. */
+  empty?: boolean;
 }
 
 /** Every string inside `value` that templates apply to, with its location. */
@@ -291,15 +293,21 @@ export function collectEnvReferences(flow: ApiFlowSpec): EnvReference[] {
   return references;
 }
 
-/** The env references in `flow` whose variable is not set in `env`. */
+/**
+ * The env references in `flow` whose variable is not set in `env`, or is
+ * empty. CI systems pass a missing secret as an empty string, and a request
+ * sent without its key can pass a check that expects a 401.
+ */
 export function unsetEnvReferences(
   flow: ApiFlowSpec,
   env: Readonly<Record<string, string | undefined>>,
 ): EnvReference[] {
-  return collectEnvReferences(flow).filter(
-    (reference) =>
-      !Object.hasOwn(env, reference.name) || env[reference.name] === undefined,
-  );
+  return collectEnvReferences(flow).flatMap((reference) => {
+    const value = Object.hasOwn(env, reference.name)
+      ? env[reference.name]
+      : undefined;
+    return value ? [] : [{ ...reference, empty: value === "" }];
+  });
 }
 
 /** One line per unset reference, naming the variable and where it is used. */
@@ -307,7 +315,7 @@ export function formatUnsetEnv(references: EnvReference[]): string {
   return references
     .map(
       (reference) =>
-        `Environment variable "${reference.name}" is not set (referenced as {env.${reference.name}} at ${reference.location})`,
+        `Environment variable "${reference.name}" ${reference.empty ? "is empty" : "is not set"} (referenced as {env.${reference.name}} at ${reference.location})`,
     )
     .join("\n");
 }

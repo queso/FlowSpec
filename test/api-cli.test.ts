@@ -189,6 +189,37 @@ steps:
   });
 });
 
+describe("an empty env value", () => {
+  it("exits 2 before any request, for a secret and for a public name", async () => {
+    const flowPath = writeFlow(
+      "empty-key.flow.yaml",
+      `
+name: empty-key
+description: expects a 401, which a request with no key also gets
+surface: api
+steps:
+  - request:
+      post: /tiktok/arcane/labels/quote
+      headers: {Authorization: "Bearer {env.E2E_EMPTY_KEY}"}
+    expect:
+      - status: 401
+`,
+    );
+    for (const config of ["", "publicEnv: [E2E_EMPTY_KEY]\n"]) {
+      writeFileSync(
+        join(workdir, "flowspec.config.yaml"),
+        `baseUrl: ${fixture.porterUrl}\n${config}`,
+      );
+      const result = await runCli([flowPath], { E2E_EMPTY_KEY: "" });
+      expect(result.exitCode).toBe(2);
+      expect(result.stderr).toContain(
+        'Environment variable "E2E_EMPTY_KEY" is empty',
+      );
+      expect(fixture.requestLog).toEqual([]);
+    }
+  });
+});
+
 describe("redaction", () => {
   it("keeps the start of a secret out of a CLI flow's clipped output", async () => {
     // CLI excerpts are cut at 200 characters: 10 of the secret's are kept.

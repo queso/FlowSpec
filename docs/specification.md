@@ -268,7 +268,7 @@ Templates apply to the request path or URL, `query` values, `headers` values, `b
 
 A string that is exactly one reference, such as `"{package_id}"`, is replaced by the variable's value with its type kept: a captured number stays a number in a JSON body and in `equals`. A reference inside a longer string, such as `"Bearer {env.KEY}"` or `"/orders/{id}"`, is converted to a string; embedding an object, array or null value fails the step. `env` values are always strings.
 
-- An unset `{env.NAME}` is a load-time error. `flowspec run` checks every api flow before any flow runs and exits 2, naming the variable and where it is used, so a missing key fails the run before anything is bought.
+- An unset or empty `{env.NAME}` is a load-time error. CI systems pass a missing secret as an empty string, so an empty value counts as unset. `flowspec run` checks every api flow before any flow runs and exits 2, naming the variable and where it is used, so a missing key fails the run before anything is bought.
 - A `{name}` that no earlier step has captured fails the step that uses it, naming the variable. The step's request is not sent.
 - A `capture` whose JSONPath does not resolve fails its step, naming the variable and the path. The next step does not run.
 
@@ -307,7 +307,7 @@ A single request may take up to `stepTimeout` (`--step-timeout`, default 60000 m
 #### Redaction
 
 - Every value read through `{env.NAME}` is a secret for the whole run, including in flows that do not reference it, unless its name is listed in the config's `publicEnv`.
-- `publicEnv` (in `flowspec.config.yaml`) lists env names that are not secrets, such as a service URL or a run id used in order ids and idempotency keys. They are read the same way, but their values are never redacted and get no short-value warning, so failure messages that contain them stay readable. Every env name not on the list stays secret. An unset public name still fails the run at load time.
+- `publicEnv` (in `flowspec.config.yaml`) lists env names that are not secrets, such as a service URL or a run id used in order ids and idempotency keys. They are read the same way, but their values are never redacted and get no short-value warning, so failure messages that contain them stay readable. Every env name not on the list stays secret. An unset or empty public name still fails the run at load time.
 
   ```yaml
   publicEnv: [PLATFORM_FAKE_URL, RUN_ID]

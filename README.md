@@ -228,7 +228,7 @@ This keeps tokens and secrets out of committed config files. Set `PREVIEW_TOKEN`
 | ---- | ------- |
 | 0 | All flows passed |
 | 1 | One or more flows failed |
-| 2 | Parse error, a malformed `--header`, a config file that fails to load or validate (invalid YAML, schema, or an unset `${VAR}`), or an api flow that references an unset `{env.NAME}` |
+| 2 | Parse error, a malformed `--header`, a config file that fails to load or validate (invalid YAML, schema, or an unset `${VAR}`), or an api flow that references an unset or empty `{env.NAME}` |
 
 A spec that mixes surfaces — a web verb (`visit`, `click`, ...) inside a `surface: cli` flow, or a `run` step inside a web flow — is a parse error and exits **2**, before any command runs or any browser opens.
 
