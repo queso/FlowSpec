@@ -260,11 +260,11 @@ surface: cli   # this flow drives a command-line tool instead of a browser
 surface: api   # this flow sends HTTP requests and checks each response
 ```
 
-`surface: api` flows chain HTTP requests: each step has its own `expect`, `capture` reads values from a response for later steps, `{env.NAME}` reads credentials from the environment (redacted from output, except values shorter than 8 characters, which get a warning instead, and names listed in `publicEnv`), and only GET and HEAD steps are ever re-sent while polling. The grammar is in [docs/specification.md](docs/specification.md#surface-api).
+`surface: api` flows chain HTTP requests: each step has its own `expect`, `capture` reads values from a response for later steps, `{env.NAME}` reads credentials from the environment (redacted from output, except values shorter than 8 characters, which get a warning instead, and names listed in `publicEnv`), and only GET and HEAD steps are ever re-sent while polling. The grammar is in [docs/specification.md](docs/specification.md#surface-api). **`surface: api` requires flowspec v0.4.0 or later.**
 
 Absent (or explicit `surface: web`) is the browser-driven grammar documented on this page — byte-for-byte the same behavior as every flow written before `surface` existed. `surface: cli` switches the flow's `steps`, `setup`, and `expect` to the CLI grammar described in [CLI Flows](#cli-flows-surface-cli) below. A flow may not mix the two: a web verb (`visit`, `click`, ...) inside a `surface: cli` flow, or a `run` step inside a web flow, is a parse error naming the offending verb and the flow's surface (exit code 2 — see [Exit Codes](#exit-codes)).
 
-**Requires flowspec v0.2.0 or later.** An older FlowSpec binary silently drops the unrecognized `surface` key (top-level fields aren't strictly checked) and then tries to validate the flow's `steps` against the web-only grammar it knows — a CLI flow's `run` steps don't match any web action, so the result is a confusing parse failure rather than a clear "upgrade FlowSpec" message. Pin a minimum FlowSpec version in CI before adopting `surface: cli`.
+**`surface: cli` requires flowspec v0.2.0 or later.** An older FlowSpec binary silently drops the unrecognized `surface` key (top-level fields aren't strictly checked) and then tries to validate the flow's `steps` against the web-only grammar it knows — a CLI flow's `run` steps don't match any web action, so the result is a confusing parse failure rather than a clear "upgrade FlowSpec" message. Pin a minimum FlowSpec version in CI before adopting `surface: cli`.
 
 ### Setup (Optional)
 

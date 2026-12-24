@@ -172,6 +172,8 @@ expect:                         # The eight CLI assertions, checked against
 
 `surface: api` is the grammar for REST and webhook services. Steps send HTTP requests, each step checks its own response, and values captured from one response can be used by later steps. No browser and no subprocess is involved.
 
+**Minimum version: flowspec v0.4.0.** An older version rejects the flow with a parse error.
+
 ```yaml
 name: label-buy-is-idempotent
 description: A replayed buy returns the first result without calling the platform again
@@ -181,8 +183,8 @@ steps:
       post: /tiktok/arcane/labels
       headers:
         Authorization: "Bearer {env.PORTER_BUY_KEY}"
-        Idempotency-Key: e2e-buy-1
-      json: {orderIds: ["576001"], weight: {value: "1.2", unit: "LB"}}
+        Idempotency-Key: "e2e-buy-{env.RUN_ID}"
+      json: {orderIds: ["576001-{env.RUN_ID}"], weight: {value: "1.2", unit: "LB"}}
     capture: {package_id: "$.packageId"}
     expect:
       - status: 200
@@ -190,18 +192,20 @@ steps:
       post: /tiktok/arcane/labels
       headers:
         Authorization: "Bearer {env.PORTER_BUY_KEY}"
-        Idempotency-Key: e2e-buy-1
-      json: {orderIds: ["576001"], weight: {value: "1.2", unit: "LB"}}
+        Idempotency-Key: "e2e-buy-{env.RUN_ID}"
+      json: {orderIds: ["576001-{env.RUN_ID}"], weight: {value: "1.2", unit: "LB"}}
     expect:
       - status: 200
       - json: {path: "$.packageId", equals: "{package_id}"}
   - request:
       get: "{env.PLATFORM_FAKE_URL}/__calls"
-      query: {path: /fulfillment/202309/packages, orderId: "576001"}
+      query: {path: /fulfillment/202309/packages, orderId: "576001-{env.RUN_ID}"}
     timeout: 0
 expect:
   - json: {path: "$.count", equals: 1}
 ```
+
+`RUN_ID` is a value the caller sets to something new for each run, and it is listed in `publicEnv` (see [Redaction](#redaction)). With a fixed order id and key, a second run would get the first run's result back and pass without testing a buy.
 
 The last step counts only the platform calls for this flow's own order, so calls made by other flows do not change the result (see [Execution order](#execution-order)). It has `timeout: 0` because the count must not change after the replay: a count of 2 fails at once instead of being polled for the whole retry budget.
 
@@ -249,6 +253,8 @@ Redirects are not followed: a `302` is reported as a `302`, so a flow can assert
 
 A value YAML or JavaScript would change is a parse error in `headers`, `query`, `json`, `equals` and `in`: an unquoted date (`2026-12-24`), which YAML turns into a date object, and a whole number above 9007199254740991, which loses digits. Put both in quotes. A `capture` that reads such a number from a response fails its step, because the digits are already gone when the body is parsed.
 
+Other unquoted numbers are sent as YAML reads them, without an error: `01234` becomes `1234` and `1.10` becomes `1.1`. Quote postal codes, prices and anything else where the written form matters.
+
 #### Variables
 
 - `{name}` reads a variable captured by an earlier step. Names match `[A-Za-z_][A-Za-z0-9_]*`.
@@ -273,7 +279,7 @@ Flow variables are separate from the `${VAR}` syntax in `flowspec.config.yaml`. 
 The retry budget is the step's `timeout` if it has one, otherwise `--timeout` (config `timeout`). Polling uses the same interval as web assertions.
 
 - **GET and HEAD:** if any of the step's assertions fails, the request is sent again and all of the step's assertions are checked against the new response, until they all pass or the budget expires. This includes `status`, so a job that answers 202 and later 200 can be polled. `capture` reads from the response that passed. A connection error counts as a failed attempt. The budget limits when a retry can start: a request already sent when it expires still has its full `stepTimeout` to answer.
-- **POST, PUT, PATCH, DELETE:** the request is sent once and every assertion is checked once against that response. FlowSpec never re-sends one of these on its own.
+- **POST, PUT, PATCH, DELETE:** the request is sent once and every assertion is checked once against that response. FlowSpec never re-sends one of these on its own. There is one exception it does not control: when the server answers `421 Misdirected Request`, Node's `fetch` sends the request again on a new connection, whatever its method. That status means the server did not handle the request.
 - **`timeout: 0` on a GET:** the first response is the only one checked. Use it for checks that must be true immediately, such as a label existing right after the buy.
 - `latency_under` is checked against the response it is evaluated on. A slow first response that is retried and comes back fast passes. Use `timeout: 0` when the first response must be fast.
 
