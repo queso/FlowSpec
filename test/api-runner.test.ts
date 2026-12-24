@@ -871,6 +871,63 @@ describe("requests", () => {
   });
 });
 
+describe("a path that resolves to another host", () => {
+  it("fails before the step's headers are sent there", async () => {
+    const host = new URL(fixture.platformUrl).host;
+    const calls = async () => {
+      const response = await fetch(
+        `${fixture.platformUrl}/__calls?path=${PLATFORM_PACKAGES_PATH}&orderId=other-host`,
+      );
+      return ((await response.json()) as { count: number }).count;
+    };
+    for (const [captured, target] of [
+      [`/${host}${PLATFORM_PACKAGES_PATH}`, "/{id}"],
+      [`\\\\${host}${PLATFORM_PACKAGES_PATH}`, "/{id}"],
+      [`${host}${PLATFORM_PACKAGES_PATH}`, "//{id}"],
+    ]) {
+      const result = await run(
+        flow(`
+  - request: {post: /__test/reflect, json: {id: "${captured}"}}
+    capture: {id: "$.id"}
+    expect:
+      - status: 200
+  - request:
+      post: "${target}"
+      headers: {Authorization: "Bearer {env.API_TEST_BUY_KEY}"}
+      json: {orderIds: ["other-host"]}
+    expect:
+      - status: 200
+`),
+      );
+      expect(result.success).toBe(false);
+      expect(result.error?.step).toBe(1);
+      expect(result.error?.message).toContain(
+        `"${target}" starts with "/" but resolved to another host`,
+      );
+    }
+    expect(await calls()).toBe(0);
+  });
+
+  it("still allows a captured path and a captured absolute URL", async () => {
+    const result = await run(
+      flow(`
+  - request: {post: /__test/reflect, json: {path: "/__test/echo/next", url: "${fixture.platformUrl}/__echo"}}
+    capture: {path: "$.path", url: "$.url"}
+    expect:
+      - status: 200
+  - request: {get: "{path}"}
+    expect:
+      - json: {path: "$.path", equals: "/__test/echo/next"}
+  - request: {get: "{url}"}
+    expect:
+      - status: 200
+`),
+    );
+    expect(result.error?.message).toBeUndefined();
+    expect(result.success).toBe(true);
+  });
+});
+
 describe("a secret in baseUrl", () => {
   const secret = "preview-password-1234";
   const steps = (target: string) =>

@@ -215,7 +215,7 @@ The last step counts only the platform calls for this flow's own order, so calls
 | `timeout` | Retry budget in milliseconds for this step, overriding `--timeout`. `0` means send once and check once. Only valid on GET and HEAD steps; on any other method it is a parse error, since those steps are never retried. |
 | `wait` | A step of its own: `wait: <ms>`. Sleeps and sends nothing. |
 
-Captured values are put into a request as they are, without URL encoding, so a captured path or absolute URL works as a request target. Put a value that needs encoding in `query`. When a target starts with a captured value, the response that supplied it decides which host receives the step's own headers.
+Captured values are put into a request as they are, without URL encoding, so a captured path or absolute URL works as a request target. Put a value that needs encoding in `query`. When a target starts with a captured value, the response that supplied it decides which host receives the step's own headers. The same is true for a value placed directly after a host name (`https://api.example.com{path}`), so end the host with `/`. A target written with a leading `/` always goes to `baseUrl`'s host: if a captured value makes it resolve to another one, the step fails and nothing is sent.
 
 A step is either a `request` (with optional `capture`, `expect` and `timeout`) or a `wait`. There is no `setup` block on an api flow; a setup request is the flow's first step. Config-level `setup` is web-only and is not applied.
 

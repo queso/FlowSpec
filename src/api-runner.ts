@@ -153,6 +153,13 @@ function prepareRequest(
       `Invalid request URL "${resolvedTarget}" (base URL ${printableOrigin(baseUrl)})`,
     );
   }
+  // "/{id}" with a captured id of "/other.host/x" is "//other.host/x", which
+  // would send this step's headers to that host.
+  if (/^\s*[/\\]/.test(target) && url.origin !== new URL(baseUrl).origin) {
+    throw new Error(
+      `"${target}" starts with "/" but resolved to another host than baseUrl's, so it was not sent. Write the full URL to send a request there`,
+    );
+  }
   // fetch refuses such a URL with an error that quotes it in full.
   if (url.username || url.password) {
     throw new Error(
