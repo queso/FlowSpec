@@ -42,6 +42,44 @@ describe("Redactor", () => {
     ).toBe("/x?k=[REDACTED:ODD]");
   });
 
+  it("matches percent escapes in either case, and nothing else", () => {
+    const { redactor } = redactorWithWarnings();
+    redactor.addEnvSecret("KEY", "abcd/efgh");
+    expect(redactor.redact("abcd%2Fefgh abcd%2fefgh")).toBe(
+      "[REDACTED:KEY] [REDACTED:KEY]",
+    );
+    expect(redactor.redact("ABCD%2fefgh")).toBe("ABCD%2fefgh");
+  });
+
+  it("redacts the values inside a secret object, however the JSON is spaced", () => {
+    const { redactor, warnings } = redactorWithWarnings();
+    const value = {
+      token: "tok_abcdefghijkl",
+      nested: [{ account: 1234567890123 }],
+      pin: "12",
+    };
+    redactor.addCaptureSecret("session", value);
+    const output = redactor.redact(JSON.stringify(value, null, 2));
+    expect(output).not.toContain("tok_abcdefghijkl");
+    expect(output).not.toContain("1234567890123");
+    expect(warnings).toEqual([
+      "Warning: a value inside {session} is shorter than 8 characters, so its value is not redacted from output",
+    ]);
+  });
+
+  it("redacts a config header's value and its bare credential, but not content headers", () => {
+    const { redactor, warnings } = redactorWithWarnings();
+    redactor.addConfigHeader("Authorization", "Bearer cfg-token-1");
+    redactor.addConfigHeader("Accept", "application/json");
+    redactor.addConfigHeader("x-env", "qa");
+    expect(
+      redactor.redact("Bearer cfg-token-1, cfg-token-1, application/json, qa"),
+    ).toBe(
+      "[REDACTED:Authorization], [REDACTED:Authorization], application/json, qa",
+    );
+    expect(warnings).toEqual([]);
+  });
+
   it("replaces a longer secret before a shorter one it contains", () => {
     const { redactor } = redactorWithWarnings();
     redactor.addEnvSecret("SHORTER", "abcdefgh");

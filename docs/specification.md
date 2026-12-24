@@ -300,10 +300,10 @@ A single request may take up to `stepTimeout` (`--step-timeout`, default 60000 m
   publicEnv: [PLATFORM_FAKE_URL, RUN_ID]
   ```
 
-- A capture marked `secret: true` is a secret from the moment it is captured.
+- A capture marked `secret: true` is a secret from the moment it is captured. When it holds an object or array, every string and number inside it is a secret too.
 - Every occurrence of a secret in run output is replaced with `[REDACTED:NAME]` (the env variable name or the capture name). This covers failure messages, including expected values that came from a secret, and the request and response recorded for a failing step. The JSON-escaped and URL-encoded forms of a secret are replaced too.
 - Secret values shorter than 8 characters are not redacted, since replacing a short substring everywhere would mangle unrelated output. FlowSpec prints a warning naming the variable to stderr instead. A value that is not meant to be secret belongs in `publicEnv`, which also silences the warning.
-- Config-level header values are recorded as `[config header]`, not their value.
+- Config-level header values are recorded as `[config header]`, not their value. If a response reflects one, it is replaced with `[REDACTED:<header name>]`. This does not apply to `Accept`, `Accept-Encoding`, `Accept-Language`, `Cache-Control`, `Content-Type` and `User-Agent`, or to values shorter than 8 characters.
 
 #### Failure report
 

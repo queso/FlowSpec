@@ -83,7 +83,8 @@ const DEFAULT_BASE_URL = "http://localhost:3000";
 /**
  * Recorded in place of a config-level header's value. Config headers often
  * carry deployment tokens that are not `{env.NAME}` reads and so are not
- * registered as secrets; recording only the name keeps them out of output.
+ * registered under an env name; recording only the header's name keeps them
+ * out of the request record. The redactor covers a server that reflects one.
  */
 const CONFIG_HEADER_PLACEHOLDER = "[config header]";
 
@@ -451,6 +452,10 @@ export async function runApiFlow(
     if (!publicEnv.has(reference.name)) {
       redactor.addEnvSecret(reference.name, env[reference.name]);
     }
+  }
+
+  for (const [name, value] of Object.entries(options.headers ?? {})) {
+    redactor.addConfigHeader(name, value);
   }
 
   const ctx = { captures: new Map<string, unknown>(), env };

@@ -871,9 +871,9 @@ describe("recorded request and response", () => {
     expect(result.success).toBe(false);
     expect(result.error?.request?.headers["x-config"]).toBe("[config header]");
     expect(result.error?.request?.headers["x-step"]).toBe("step-value");
-    expect(JSON.stringify(result.error?.request)).not.toContain(
-      "config-token-value",
-    );
+    // The echo endpoint reflects the header, so this covers the response too.
+    expect(result.error?.response?.body).toContain("[REDACTED:x-config]");
+    expect(JSON.stringify(result)).not.toContain("config-token-value");
   });
 
   it("redacts a secret capture's value from the response of a step that failed before capturing", async () => {
