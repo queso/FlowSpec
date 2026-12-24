@@ -401,6 +401,42 @@ describe("retries", () => {
     }
   });
 
+  it("sends POST, PUT, PATCH and DELETE once when the connection drops or the answer is late", async () => {
+    for (const method of ["post", "put", "patch", "delete"]) {
+      for (const [path, message] of [
+        ["/__test/drop", "Request failed"],
+        ["/__test/slow?ms=1000", "no response within 200ms"],
+      ]) {
+        fixture.resetObservations();
+        const result = await run(
+          flow(`
+  - request: {${method}: "${path}"}
+    expect:
+      - status: 200
+`),
+          { timeout: 800, stepTimeout: 200 },
+        );
+        expect(result.success).toBe(false);
+        expect(result.error?.message).toContain(message);
+        expect(fixture.requestLog).toEqual([
+          `${method.toUpperCase()} ${path.split("?")[0]}`,
+        ]);
+      }
+    }
+
+    // The same failure on a GET is retried, so the budget above was in force.
+    fixture.resetObservations();
+    await run(
+      flow(`
+  - request: {get: /__test/drop}
+    expect:
+      - status: 200
+`),
+      { timeout: 800 },
+    );
+    expect(fixture.requestCount("GET", "/__test/drop")).toBeGreaterThan(1);
+  });
+
   it("re-sends a GET until its assertions pass and captures from the passing response", async () => {
     const result = await run(
       flow(`
@@ -527,6 +563,35 @@ describe("retries", () => {
 });
 
 describe("assertions", () => {
+  it("header equals compares the whole value", async () => {
+    const result = await run(
+      flow(`
+  - request: {get: /__test/echo/h}
+    timeout: 0
+    expect:
+      - header: {name: content-type, equals: "application/json"}
+`),
+    );
+    expect(result.error?.message).toContain(
+      'Response header "content-type" expected "application/json" but got "application/json; charset=utf-8"',
+    );
+  });
+
+  it("latency_under includes the time to read the body", async () => {
+    const result = await run(
+      flow(`
+  - request: {get: "/__test/slow-body?ms=400"}
+    timeout: 0
+    expect:
+      - json: {path: "$.slow", equals: true}
+      - latency_under: 200
+`),
+    );
+    expect(result.error?.message).toMatch(
+      /Response took \d+ms, expected under 200ms/,
+    );
+  });
+
   it("json in, matches and exists pass and fail on the actual body", async () => {
     const passing = await run(
       flow(`

@@ -17,7 +17,7 @@
  *
  * porter also counts every request it receives (requestCount), which is how
  * tests prove a POST was sent exactly once, and serves a few `/__test/*`
- * helpers (echo, ordering marks, slow and non-JSON responses).
+ * helpers (echo, ordering marks, slow, dropped and non-JSON responses).
  */
 
 import type { Server } from "node:http";
@@ -326,9 +326,22 @@ function createPorterApp(
     res.redirect(302, "/__test/echo/redirected");
   });
 
-  app.get("/__test/slow", async (req, res) => {
+  app.all("/__test/slow", async (req, res) => {
     await sleep(Number(req.query.ms ?? 0));
     res.json({ slow: true });
+  });
+
+  // Reads the request, then closes the connection without an answer.
+  app.all("/__test/drop", (req) => {
+    req.socket.destroy();
+  });
+
+  // Answers at once, but takes `ms` to finish the body.
+  app.get("/__test/slow-body", async (req, res) => {
+    res.type("application/json");
+    res.write('{"slow":');
+    await sleep(Number(req.query.ms ?? 0));
+    res.end("true}");
   });
 
   // First request per key is slow, later ones are fast.
