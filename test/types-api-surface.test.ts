@@ -265,6 +265,51 @@ expects:
     expect(parseFlowSpec(flow("cli", '  - run: "true"')).name).toBe("typo");
   });
 
+  it("unquoted dates and long ids, which would be sent as another value", () => {
+    const parse = (step: string) => () =>
+      parseFlowSpec(`
+name: changed-values
+description: values YAML or JavaScript would change
+surface: api
+steps:
+${step}
+`);
+    const date = "an unquoted date is not sent or compared as written";
+    const id = "a whole number above 9007199254740991 loses digits";
+    const cases: [string, string, string][] = [
+      [
+        "{post: /a, json: {order: {ship: 2026-12-24}}}",
+        "json.order.ship",
+        date,
+      ],
+      ["{post: /a, json: {ids: [577900000000000005]}}", "json.ids.0", id],
+      ["{get: /a, query: {day: 2026-12-24}}", "query.day", date],
+      ["{get: /a, query: {id: 577900000000000005}}", "query.id", id],
+      ["{get: /a, headers: {X-Id: 577900000000000005}}", "headers.X-Id", id],
+    ];
+    for (const [request, field, message] of cases) {
+      expect(
+        parse(`  - request: ${request}\n    expect: [{status: 200}]`),
+      ).toThrow(`steps.0.request.${field}: ${message}`);
+    }
+    for (const [comparison, message] of [
+      ["equals: 2026-12-24", date],
+      ["equals: {id: -577900000000000005}", id],
+      ["in: [a, 2026-12-24]", date],
+    ]) {
+      expect(
+        parse(
+          `  - request: {get: /a}\n    expect: [{json: {path: "$.a", ${comparison}}}]`,
+        ),
+      ).toThrow(message);
+    }
+    expect(
+      parse(
+        `  - request: {post: /a, json: {ship: "2026-12-24", id: "577900000000000005", max: 9007199254740991, ratio: 1.5}}\n    expect: [{status: 200}]`,
+      ),
+    ).not.toThrow();
+  });
+
   it("json and body together", () => {
     const result = FlowSpecSchema.safeParse(
       requestStep({

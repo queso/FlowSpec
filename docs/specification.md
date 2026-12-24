@@ -247,6 +247,8 @@ Redirects are not followed: a `302` is reported as a `302`, so a flow can assert
 
 `equals` and `in` use strict deep equality, the same comparison as the CLI surface's `json_output`. Types must match: `"1.25"` does not equal `1.25`, and `"1"` does not equal `1`. There is no loose mode. A flow that accepts either form lists both: `in: [1.25, "1.25"]`. Failure messages print both values as JSON and name their types when the types differ, for example `expected "1.25" (string) but got 1.25 (number)`.
 
+A value YAML or JavaScript would change is a parse error in `headers`, `query`, `json`, `equals` and `in`: an unquoted date (`2026-12-24`), which YAML turns into a date object, and a whole number above 9007199254740991, which loses digits. Put both in quotes. A `capture` that reads such a number from a response fails its step, because the digits are already gone when the body is parsed.
+
 #### Variables
 
 - `{name}` reads a variable captured by an earlier step. Names match `[A-Za-z_][A-Za-z0-9_]*`.

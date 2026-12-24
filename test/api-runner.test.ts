@@ -240,6 +240,37 @@ describe("templates", () => {
     expect(fixture.requestCount("GET", "/__test/echo/one")).toBe(1);
   });
 
+  it("fails a capture holding a number that lost digits, and prints none of a secret one", async () => {
+    const id = "12345678901234567891";
+    for (const [capture, printed] of [
+      ['"$.order.id"', true],
+      ['{path: "$.order", secret: true}', false],
+    ]) {
+      const result = await run(
+        flow(`
+  - request: {post: /__test/reflect, headers: {content-type: application/json-seq}, body: '{"order": {"id": ${id}}, "ok": true}'}
+    capture: {id: ${capture}}
+    expect:
+      - status: 200
+  - request: {delete: "/__test/echo/orders/{id}"}
+    expect:
+      - status: 200
+`),
+      );
+      expect(result.success).toBe(false);
+      expect(result.error?.step).toBe(0);
+      expect(result.error?.message).toContain(
+        "holds a whole number above 9007199254740991",
+      );
+      expect(JSON.stringify(result.error?.response).includes(id)).toBe(
+        printed as boolean,
+      );
+    }
+    expect(
+      fixture.requestLog.filter((entry) => entry.startsWith("DELETE")),
+    ).toEqual([]);
+  });
+
   it("fails an embedded object reference, naming the variable", async () => {
     const result = await run(
       flow(`

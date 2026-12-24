@@ -331,8 +331,50 @@ function apiPath(field: string) {
   });
 }
 
+/** True for a whole number too large to keep every digit of. */
+export function isUnsafeInteger(value: unknown): value is number {
+  return Number.isInteger(value) && !Number.isSafeInteger(value);
+}
+
+/**
+ * YAML reads an unquoted 2026-12-24 as a Date, which has no JSON form here,
+ * and JavaScript rounds long ids. Either would be sent and compared as a
+ * different value than the one written.
+ */
+function rejectChangedValues(
+  value: unknown,
+  ctx: z.RefinementCtx,
+  path: (string | number)[] = [],
+): void {
+  if (value instanceof Date || isUnsafeInteger(value)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path,
+      message:
+        value instanceof Date
+          ? "an unquoted date is not sent or compared as written; put it in quotes"
+          : "a whole number above 9007199254740991 loses digits; put it in quotes",
+    });
+  } else if (Array.isArray(value)) {
+    for (const [index, item] of value.entries()) {
+      rejectChangedValues(item, ctx, [...path, index]);
+    }
+  } else if (value !== null && typeof value === "object") {
+    for (const [key, item] of Object.entries(value)) {
+      rejectChangedValues(item, ctx, [...path, key]);
+    }
+  }
+}
+
+/** Any YAML value except those `rejectChangedValues` names. */
+const ApiJsonValueSchema = z
+  .unknown()
+  .superRefine((value, ctx) => rejectChangedValues(value, ctx));
+
 /** A header or query value: YAML scalars are accepted and sent as strings. */
-const ApiScalarSchema = z.union([z.string(), z.number(), z.boolean()]);
+const ApiScalarSchema = ApiJsonValueSchema.pipe(
+  z.union([z.string(), z.number(), z.boolean()]),
+);
 
 const methodFields = Object.fromEntries(
   API_METHODS.map((method) => [method, nonEmptyString(method).optional()]),
@@ -348,7 +390,7 @@ export const ApiRequestSchema = z
     ...methodFields,
     headers: z.record(ApiScalarSchema).optional(),
     query: z.record(ApiScalarSchema).optional(),
-    json: z.unknown().optional(),
+    json: ApiJsonValueSchema.optional(),
     body: z.string().optional(),
   })
   .strict()
@@ -436,9 +478,9 @@ const ApiJsonAssertionSchema = z
     json: z
       .object({
         path: apiPath("path").optional(),
-        equals: z.unknown(),
+        equals: ApiJsonValueSchema,
         in: z
-          .array(z.unknown())
+          .array(ApiJsonValueSchema)
           .min(1, "in must list at least one value")
           .optional(),
         matches: nonEmptyString("matches").optional(),

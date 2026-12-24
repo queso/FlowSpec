@@ -49,6 +49,7 @@ import {
   type FlowError,
   type FlowResult,
   isApiRequestStep,
+  isUnsafeInteger,
   RETRYABLE_API_METHODS,
   requestMethod,
 } from "./types.js";
@@ -299,14 +300,27 @@ interface Attempt {
   parsed?: ParsedBody;
 }
 
+/** The whole numbers inside `value` that lost digits when it was parsed. */
+function* roundedIntegers(value: unknown): Generator<number> {
+  if (isUnsafeInteger(value)) {
+    yield value;
+  } else if (value !== null && typeof value === "object") {
+    for (const item of Object.values(value)) {
+      yield* roundedIntegers(item);
+    }
+  }
+}
+
 /**
  * Register the values this step's secret captures read from `parsed`, as
  * soon as each response is parsed. Every message and record built from the
  * response is then redacted before it is excerpted, including when the step
- * fails and never gets to capture.
+ * fails and never gets to capture. A long number is registered with the
+ * digits the body holds, since the parsed value is rounded.
  */
 function registerSecretCaptures(
   step: ApiRequestStep,
+  body: string,
   parsed: ParsedBody | undefined,
   redactor: Redactor,
 ): void {
@@ -318,8 +332,16 @@ function registerSecretCaptures(
       continue;
     }
     const resolved = resolvePath(parsed.value, spec.path);
-    if (resolved.found) {
-      redactor.addCaptureSecret(name, resolved.value);
+    if (!resolved.found) {
+      continue;
+    }
+    redactor.addCaptureSecret(name, resolved.value);
+    for (const rounded of roundedIntegers(resolved.value)) {
+      for (const [digits] of body.matchAll(/-?\d{16,}/g)) {
+        if (Number(digits) === rounded) {
+          redactor.addCaptureSecret(name, digits);
+        }
+      }
     }
   }
 }
@@ -372,7 +394,7 @@ async function runRequestStep(
       return sent.message;
     }
     const parsed = parseBody(sent.response.body);
-    registerSecretCaptures(step, parsed, redactor);
+    registerSecretCaptures(step, sent.response.body, parsed, redactor);
     for (const assertion of resolvedAssertions) {
       const failure = evaluateApiAssertion(
         assertion,
@@ -427,6 +449,11 @@ async function runRequestStep(
     const resolved = resolvePath(parsed.value, path);
     if (!resolved.found) {
       return fail(`path "${path}" was not found in the response body`);
+    }
+    if (!roundedIntegers(resolved.value).next().done) {
+      return fail(
+        `path "${path}" holds a whole number above 9007199254740991, which loses digits when it is read. The service has to send it as a string`,
+      );
     }
     ctx.captures.set(name, resolved.value);
     if (typeof spec !== "string" && spec.secret) {
