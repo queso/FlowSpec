@@ -109,6 +109,46 @@ describe("Redactor", () => {
     expect(redactor.redact("out QZXV9sec")).toBe("out QZXV9sec");
   });
 
+  it("redacts the start of a URL-encoded secret in either hex case", () => {
+    const { redactor } = redactorWithWarnings();
+    redactor.addEnvSecret("KEY", "ab/cd+ef/gh==SECRET-0123456789");
+    const upper = "ab%2Fcd%2Bef%2Fgh%3D%3DSECR";
+    for (const cut of [
+      upper,
+      upper.toLowerCase().replace("secr", "SECR"),
+      "ab%2fcd%2bef%2",
+      "ab%2fcd%2bef%2fgh%3",
+    ]) {
+      expect(redactor.redact(`v=${cut}[truncated]`)).toBe(
+        "v=[REDACTED:KEY][truncated]",
+      );
+    }
+  });
+
+  it("matches a secret that follows a percent sign", () => {
+    const { redactor } = redactorWithWarnings();
+    redactor.addEnvSecret("KEY", "abcdef0123");
+    expect(redactor.redact("%abcdef0123 %2fabcdef0123 %2")).toBe(
+      "%[REDACTED:KEY] %2f[REDACTED:KEY] %2",
+    );
+  });
+
+  it("redacts a secret of a million characters", () => {
+    const { redactor } = redactorWithWarnings();
+    const text = "SECRET line, with symbols\n".repeat(40_000);
+    redactor.addCaptureSecret("report", text);
+    for (const form of [
+      text,
+      JSON.stringify(text).slice(1, -1),
+      encodeURIComponent(text),
+      encodeURIComponent(text).replace(/%2C/g, "%2c"),
+    ]) {
+      expect(redactor.redact(`before ${form} after`)).toBe(
+        "before [REDACTED:report] after",
+      );
+    }
+  });
+
   it("redacts a number that is a secret and leaves other numbers alone", () => {
     const { redactor } = redactorWithWarnings();
     redactor.addCaptureSecret("account", 1234567890123);

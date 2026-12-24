@@ -45,8 +45,9 @@ interface Secret {
 
 interface Replacement {
   form: string;
+  /** `form` after foldEscapes; undefined when it holds no percent escape. */
+  folded?: string;
   label: string;
-  pattern: RegExp;
 }
 
 function secretString(value: unknown): string {
@@ -65,19 +66,54 @@ function* scalarMembers(value: unknown): Generator<string | number> {
 }
 
 /**
- * Matches `form` exactly, except that the hex digits of a percent escape
- * match in either case: `%2F` and `%2f` encode the same byte.
+ * `text` with the hex digits of its percent escapes in upper case, because
+ * `%2F` and `%2f` encode the same byte. An escape cut to one digit counts
+ * too. The length does not change, so an index in one fits the other.
  */
-function formPattern(form: string): RegExp {
-  const source = form
-    .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-    .replace(/%[0-9A-Fa-f]{2}/g, (encoded) =>
-      encoded.replace(
-        /[A-Fa-f]/g,
-        (digit) => `[${digit.toUpperCase()}${digit.toLowerCase()}]`,
-      ),
-    );
-  return new RegExp(source, "g");
+function foldEscapes(text: string): string {
+  return text.includes("%")
+    ? text.replace(/%[0-9A-Fa-f]{1,2}/g, (match) => match.toUpperCase())
+    : text;
+}
+
+/**
+ * Replace every occurrence of a secret's form in `text`. `foldedText` is
+ * foldEscapes(text), so percent escapes match in either case. Plain string
+ * search: a pattern built from a long secret can exceed the engine's limit,
+ * and that error quotes the pattern.
+ */
+function replaceForm(
+  text: string,
+  foldedText: string,
+  { form, folded, label }: Replacement,
+): string {
+  const marker = `[REDACTED:${label}]`;
+  const exact = text.split(form).join(marker);
+  if (folded === undefined) {
+    return exact;
+  }
+  const haystack = exact === text ? foldedText : foldEscapes(exact);
+  let result = "";
+  let from = 0;
+  for (
+    let at = haystack.indexOf(folded);
+    at !== -1;
+    at = haystack.indexOf(folded, from)
+  ) {
+    result += exact.slice(from, at) + marker;
+    from = at + folded.length;
+  }
+  return result + exact.slice(from);
+}
+
+/** Where `text` ends in the first part of `form`; its length when it does not. */
+function cutStart(text: string, form: string): number {
+  const head = form.slice(0, MIN_CUT_LENGTH);
+  let at = text.indexOf(head, text.length - form.length + 1);
+  while (at !== -1 && !form.startsWith(text.slice(at))) {
+    at = text.indexOf(head, at + 1);
+  }
+  return at === -1 ? text.length : at;
 }
 
 function encodedForms(value: string): string[] {
@@ -181,14 +217,23 @@ export class Redactor {
   redact(text: string): string {
     this.replacements ??= this.secrets
       .flatMap(({ label, forms }) =>
-        forms.map((form) => ({ form, label, pattern: formPattern(form) })),
+        forms.map((form) => ({
+          form,
+          label,
+          ...(/%[0-9A-Fa-f]/.test(form) ? { folded: foldEscapes(form) } : {}),
+        })),
       )
       .sort((a, b) => b.form.length - a.form.length);
     const replacements = this.replacements;
 
     let result = text;
-    for (const { pattern, label } of replacements) {
-      result = result.replace(pattern, () => `[REDACTED:${label}]`);
+    let foldedText = foldEscapes(text);
+    for (const replacement of replacements) {
+      const replaced = replaceForm(result, foldedText, replacement);
+      if (replaced !== result) {
+        result = replaced;
+        foldedText = foldEscapes(replaced);
+      }
     }
     return this.redactCutSecrets(result, replacements);
   }
@@ -205,15 +250,15 @@ export class Redactor {
     const parts = text.split(TRUNCATION_MARKER);
     const last = parts.pop() ?? "";
     const cleaned = parts.map((part) => {
+      const foldedPart = foldEscapes(part);
       let cut = { at: part.length, label: "" };
-      for (const { form, label } of replacements) {
-        const head = form.slice(0, MIN_CUT_LENGTH);
-        let at = part.indexOf(head, part.length - form.length + 1);
-        while (at !== -1 && at < cut.at) {
-          if (form.startsWith(part.slice(at))) {
-            cut = { at, label };
-          }
-          at = part.indexOf(head, at + 1);
+      for (const { form, folded, label } of replacements) {
+        const at = Math.min(
+          cutStart(part, form),
+          folded === undefined ? part.length : cutStart(foldedPart, folded),
+        );
+        if (at < cut.at) {
+          cut = { at, label };
         }
       }
       return cut.at < part.length

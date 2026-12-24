@@ -1,3 +1,5 @@
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { parseFlowSpec } from "../src/parser";
 import { type RunnerOptions, runFlow } from "../src/runner";
@@ -1021,6 +1023,46 @@ describe("redaction before truncation", () => {
     expect(result.success).toBe(false);
     expect(result.error?.message).toContain('expected "[REDACTED:token]"');
     expect(leakedPrefix(result, LONG_SECRET)).toBe(false);
+  });
+});
+
+describe("a large secret capture", () => {
+  const rows = Array.from({ length: 20_000 }, (_, index) => ({
+    id: `SECRET-row-${index}`,
+    note: "some longer text, with symbols",
+  }));
+  let server: Server;
+  let url: string;
+
+  beforeAll(async () => {
+    server = createServer((_req, res) => {
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({ rows }));
+    });
+    await new Promise<void>((resolve) => server.listen(0, resolve));
+    url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  });
+
+  afterAll(() => {
+    server.close();
+  });
+
+  it("does not stop the run or reach the output", async () => {
+    const step = (status: number) =>
+      flow(`
+  - request: {get: /report}
+    timeout: 0
+    capture: {rows: {path: "$.rows", secret: true}}
+    expect:
+      - status: ${status}
+`);
+    const passing = await run(step(200), { baseUrl: url });
+    expect(passing.error?.message).toBeUndefined();
+    expect(passing.success).toBe(true);
+
+    const failing = await run(step(201), { baseUrl: url });
+    expect(failing.error?.message).toContain("Expected status 201 but got 200");
+    expect(JSON.stringify(failing)).not.toContain("SECRET-row");
   });
 });
 
