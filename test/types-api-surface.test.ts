@@ -110,6 +110,28 @@ expect:
     expect(issueMessages(result)).toBe("");
   });
 
+  it("accepts every dot-path form the resolver reads", () => {
+    for (const path of [
+      "$",
+      "$.a",
+      "a.b",
+      "$.items.0.id",
+      "$.items.length",
+      "$.x-request-id",
+      "$.$ref",
+      "$.Price (USD)",
+    ]) {
+      const result = FlowSpecSchema.safeParse(
+        requestStep({
+          request: { get: "/a" },
+          capture: { value: path },
+          expect: [{ json: { path, exists: true } }],
+        }),
+      );
+      expect(issueMessages(result)).toBe("");
+    }
+  });
+
   it("allows flow-level expect only, with no step-level expect", () => {
     const result = FlowSpecSchema.safeParse(
       apiFlow({
@@ -361,6 +383,43 @@ describe("surface: api rejects", () => {
       }),
     );
     expect(issueMessages(badRegex)).toContain('Invalid regex pattern "("');
+  });
+
+  it("a path the resolver cannot read, in an assertion and in a capture", () => {
+    const unsupported = [
+      "$.items[0].error",
+      "$['errors']",
+      "$.items[*].error",
+      "$.items.*.error",
+      "$..error",
+      "$.",
+      "items.",
+      "$.{name}",
+    ];
+    for (const path of unsupported) {
+      const assertion = FlowSpecSchema.safeParse(
+        requestStep({
+          request: { get: "/a" },
+          expect: [{ json: { path, exists: false } }],
+        }),
+      );
+      expect(issueMessages(assertion)).toContain(
+        `steps.0.expect.0.json.path: path "${path}" is not supported: separate keys and array indexes with dots, such as $.items.0.id`,
+      );
+
+      for (const capture of [path, { path, secret: true }]) {
+        const result = FlowSpecSchema.safeParse(
+          requestStep({
+            request: { get: "/a" },
+            capture: { value: capture },
+            expect: [{ status: 200 }],
+          }),
+        );
+        expect(issueMessages(result)).toContain(
+          `path "${path}" is not supported`,
+        );
+      }
+    }
   });
 
   it("a header assertion without exactly one of equals/contains", () => {

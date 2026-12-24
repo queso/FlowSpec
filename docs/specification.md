@@ -235,7 +235,7 @@ Steps of the web or CLI grammar (`visit`, `run`, ...) inside an api flow, and th
 | `header: {name, equals\|contains}` | The response header (name matched case-insensitively) equals or contains the string. |
 | `latency_under: <ms>` | The checked response arrived, body included, within `<ms>` of the request being sent. |
 
-`path` uses the same dot-path form as the CLI surface's `json_output`: `$.a.b`, with array elements addressed by index (`$.items.0.id`). Bracket syntax (`$.items[0]`) and filters are not supported.
+`path` uses the same dot-path form as the CLI surface's `json_output`: `$.a.b`, with array elements addressed by index (`$.items.0.id`) and an array's length read with `$.items.length`. Bracket syntax (`$.items[0]`), wildcards, recursive descent (`$..id`) and filters are not supported, and using one in `json` or `capture` is a parse error.
 
 A `json` assertion against a body that is not valid JSON fails and reports the first 500 bytes of the body. A failing `status` assertion also reports the first 500 bytes.
 

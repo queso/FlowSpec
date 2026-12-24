@@ -298,6 +298,39 @@ export function requestMethod(request: unknown): ApiMethod | undefined {
   return present.length === 1 ? present[0] : undefined;
 }
 
+/**
+ * True for a path the api surface can resolve: "$", or object keys and array
+ * indexes separated by dots.
+ */
+function isDotPath(path: string): boolean {
+  return (
+    path === "$" ||
+    path
+      .replace(/^\$\.?/, "")
+      .split(".")
+      .every(
+        (segment) =>
+          segment !== "" && segment !== "*" && !/[[\]{}]/.test(segment),
+      )
+  );
+}
+
+/**
+ * A JSONPath limited to what the resolver can read. It takes any other
+ * syntax as a literal key and never finds it, so `exists: false` on
+ * "$.items[0].error" would pass whatever the response holds.
+ */
+function apiPath(field: string) {
+  return nonEmptyString(field).superRefine((path, ctx) => {
+    if (path !== "" && !isDotPath(path)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `path "${path}" is not supported: separate keys and array indexes with dots, such as $.items.0.id`,
+      });
+    }
+  });
+}
+
 /** A header or query value: YAML scalars are accepted and sent as strings. */
 const ApiScalarSchema = z.union([z.string(), z.number(), z.boolean()]);
 
@@ -359,10 +392,10 @@ export type ApiRequest = z.infer<typeof ApiRequestSchema>;
 const ApiCaptureSchema = z
   .record(
     z.union([
-      nonEmptyString("capture path"),
+      apiPath("capture path"),
       z
         .object({
-          path: nonEmptyString("capture path"),
+          path: apiPath("capture path"),
           secret: z.boolean().optional(),
         })
         .strict(),
@@ -402,7 +435,7 @@ const ApiJsonAssertionSchema = z
   .object({
     json: z
       .object({
-        path: nonEmptyString("path").optional(),
+        path: apiPath("path").optional(),
         equals: z.unknown(),
         in: z
           .array(z.unknown())

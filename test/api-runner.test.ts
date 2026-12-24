@@ -547,6 +547,24 @@ describe("assertions", () => {
     }
   });
 
+  it("json paths read array indexes and an array's length", async () => {
+    const result = await run(
+      flow(`
+  - request: {post: /__test/echo/a, json: {items: [{id: "a"}, {id: "b"}]}}
+    capture: {count: "$.body.items.length"}
+    expect:
+      - json: {path: "$.body.items.length", equals: 2}
+      - json: {path: "$.body.items.1.id", equals: "b"}
+      - json: {path: "$.body.items.2.id", exists: false}
+  - request: {post: /__test/echo/b, json: {count: "{count}"}}
+    expect:
+      - json: {path: "$.body.count", equals: 2}
+`),
+    );
+    expect(result.error?.message).toBeUndefined();
+    expect(result.success).toBe(true);
+  });
+
   it("header assertions match the name case-insensitively", async () => {
     const passing = await run(
       flow(`
