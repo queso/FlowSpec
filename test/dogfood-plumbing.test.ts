@@ -123,27 +123,47 @@ expect:
   }, 60000);
 });
 
-describe("CI workflow: build before, and run, the dogfood e2e step", () => {
-  it("builds the project and runs test:e2e as its own step after the unit tests", () => {
-    const workflowPath = join(repoRoot, ".github", "workflows", "ci.yml");
-    const workflow = yaml.load(readFileSync(workflowPath, "utf-8")) as {
-      jobs: {
-        test: { steps: Array<{ name?: string; run?: string }> };
-      };
-    };
-    const steps = workflow.jobs.test.steps;
-    const stepNames = steps.map((step) => step.run ?? "");
+describe("CI workflow", () => {
+  type Job = {
+    if?: string;
+    needs?: string[];
+    strategy?: { matrix?: { shard?: number[] } };
+    steps: Array<{ name?: string; run?: string }>;
+  };
+  const workflow = yaml.load(
+    readFileSync(join(repoRoot, ".github", "workflows", "ci.yml"), "utf-8"),
+  ) as { jobs: Record<"checks" | "shards" | "test", Job> };
+  const commands = (job: Job) => job.steps.map((step) => step.run ?? "");
 
-    const buildIndex = stepNames.findIndex((run) => /\bbuild\b/.test(run));
-    const unitTestIndex = stepNames.findIndex(
-      (run) => /\btest\b/.test(run) && !/e2e/.test(run),
-    );
-    const e2eIndex = stepNames.findIndex((run) => /test:e2e/.test(run));
+  it("builds the project before running test:e2e as its own step", () => {
+    const runs = commands(workflow.jobs.checks);
+    const buildIndex = runs.findIndex((run) => /\bbuild\b/.test(run));
+    const e2eIndex = runs.findIndex((run) => /test:e2e/.test(run));
 
     expect(buildIndex).toBeGreaterThanOrEqual(0);
-    expect(unitTestIndex).toBeGreaterThanOrEqual(0);
     expect(e2eIndex).toBeGreaterThanOrEqual(0);
     expect(buildIndex).toBeLessThan(e2eIndex);
-    expect(unitTestIndex).toBeLessThan(e2eIndex);
+  });
+
+  it("runs every shard of the unit tests", () => {
+    const run = commands(workflow.jobs.shards).find((command) =>
+      /\bbun run test\b/.test(command),
+    );
+    const total = Number(run?.match(/--shard=\S.*?\/(\d+)/)?.[1]);
+
+    // A shard missing from the matrix would drop its test files without failing.
+    expect(total).toBeGreaterThan(0);
+    expect(workflow.jobs.shards.strategy?.matrix?.shard).toEqual(
+      Array.from({ length: total }, (_, index) => index + 1),
+    );
+  });
+
+  it("fails the required test check unless every other job succeeded", () => {
+    const { test: gate, ...others } = workflow.jobs;
+
+    // Without always() a failed job would skip the gate instead of failing it.
+    expect(gate.if).toBe("always()");
+    expect(gate.needs?.toSorted()).toEqual(Object.keys(others).toSorted());
+    expect(commands(gate).join("\n")).toContain("= success ] || exit 1");
   });
 });
